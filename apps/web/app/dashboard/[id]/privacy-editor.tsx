@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { updatePrivacy } from '@/app/dashboard/actions'
+import { useSettle } from '@/lib/use-settle'
 
 type Privacy = 'public' | 'link_only' | 'private' | 'friends'
 
@@ -15,12 +16,14 @@ const OPTIONS: { value: Privacy; emoji: string; label: string }[] = [
 export default function PrivacyEditor({ listId, current }: { listId: string; current: Privacy }) {
   const [value,   setValue]   = useState<Privacy>(current)
   const [pending, startTransition] = useTransition()
+  const settle = useSettle()
 
   const handleChange = (next: Privacy) => {
     if (next === value || pending) return
     setValue(next)
     startTransition(async () => {
       await updatePrivacy(listId, next)
+      settle()
     })
   }
 

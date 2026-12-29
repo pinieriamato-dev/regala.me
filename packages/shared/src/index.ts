@@ -1,4 +1,6 @@
 export * from './types'
+export * from './price'
+export * from './product-html'
 import type { Currency, OccasionId } from './types'
 
 export const OCCASIONS = [

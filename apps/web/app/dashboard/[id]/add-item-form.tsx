@@ -1,9 +1,11 @@
 'use client'
 
-import { useTransition, useState, useRef, useId } from 'react'
+import { useState, useRef, useId } from 'react'
 import { addItem } from '@/app/dashboard/actions'
+import { formatPrice } from 'shared'
 import { Field } from '@/components/Field'
 import ItemImageField from './item-image-field'
+import { useSettle } from '@/lib/use-settle'
 
 const PRIORITIES = [
   { value: 1, label: 'OPCIONAL' },
@@ -15,29 +17,39 @@ type ExtractedProduct = {
   title?: string | null
   description?: string | null
   price?: number | null
+  currency?: string | null
   image_url?: string | null
   url?: string | null
 }
 
-export default function AddItemForm({ listId, currency }: { listId: string; currency: string }) {
-  const [open,         setOpen]         = useState(false)
+type Props = {
+  listId: string
+  currency: string
+  // The list is empty: the form starts open and can't be dismissed, because it's the only thing to do here.
+  first?: boolean
+}
+
+export default function AddItemForm({ listId, currency, first = false }: Props) {
+  const [open,         setOpen]         = useState(first)
   const [priority,     setPriority]     = useState(1)
-  const [pending,      startTransition] = useTransition()
+  const [pending,      setPending]      = useState(false)
   const [extractUrl,   setExtractUrl]   = useState('')
   const [extracting,   setExtracting]   = useState(false)
   const [extractError, setExtractError] = useState('')
   const [extracted,    setExtracted]    = useState<ExtractedProduct | null>(null)
   const [formError,    setFormError]    = useState('')
   const formRef = useRef<HTMLFormElement>(null)
+  const settle = useSettle()
   const extractId = useId()
 
-  const handleExtract = async () => {
-    if (!extractUrl.trim()) return
+  const handleExtract = async (link = extractUrl) => {
+    const productUrl = link.trim()
+    if (!productUrl || extracting) return
     setExtracting(true)
     setExtractError('')
     setExtracted(null)
     try {
-      const res = await fetch(`/api/extract-product?url=${encodeURIComponent(extractUrl.trim())}`)
+      const res = await fetch(`/api/extract-product?url=${encodeURIComponent(productUrl)}`)
       const data = await res.json()
       if (!res.ok) { setExtractError(data.error ?? 'Error al extraer'); return }
       const anyData = data.title || data.description || data.price || data.image_url
@@ -59,9 +71,10 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
         }
         if (data.title)       set('title', data.title)
         if (data.description) set('description', data.description.slice(0, 200))
-        if (data.price)       set('price', String(Math.round(data.price)))
+        // A price in another currency would be read as the list's: better to leave it for the owner.
+        if (data.price && !foreignCurrency(data)) set('price', String(Math.round(data.price)))
         if (data.image_url)   set('image_url', data.image_url)
-        set('url', extractUrl.trim())
+        set('url', productUrl)
       }
     } catch {
       setExtractError('No se pudo conectar')
@@ -70,12 +83,15 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
     }
   }
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const foreignCurrency = (p: ExtractedProduct) => (p.currency && p.currency !== currency ? p.currency : null)
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     fd.set('priority', String(priority))
     setFormError('')
-    startTransition(async () => {
+    setPending(true)
+    try {
       const res = await addItem(listId, fd)
       // Keep the form open with the typed values if the server rejected the item.
       if (res?.error) { setFormError(res.error); return }
@@ -85,7 +101,12 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
       setExtracted(null)
       setExtractError('')
       setOpen(false)
-    })
+      settle()
+    } catch {
+      setFormError('No se pudo conectar. Probá de nuevo.')
+    } finally {
+      setPending(false)
+    }
   }
 
   if (!open) {
@@ -102,7 +123,13 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
 
   return (
     <div className="rg-card" style={{ padding: 22 }}>
-      <div className="rg-mono" style={{ fontSize: 10, marginBottom: 18 }}>NUEVO REGALO</div>
+      {first ? (
+        <h2 className="rg-display" style={{ fontSize: 28, margin: '0 0 18px' }}>
+          CARGÁ EL <span className="rg-em">PRIMERO.</span>
+        </h2>
+      ) : (
+        <div className="rg-mono" style={{ fontSize: 10, marginBottom: 18 }}>NUEVO REGALO</div>
+      )}
 
       {/* URL extractor */}
       <div className="rg-card-yellow" style={{ padding: 16, marginBottom: 20 }}>
@@ -120,6 +147,14 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
             autoCapitalize="none"
             value={extractUrl}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setExtractUrl(e.target.value)}
+            // Pasting a link is the whole request: read it without asking for another tap.
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData('text').trim()
+              if (!/^https?:\/\/\S+$/i.test(pasted)) return
+              e.preventDefault()
+              setExtractUrl(pasted)
+              handleExtract(pasted)
+            }}
             placeholder="https://www.mercadolibre.com.ar/..."
             className="rg-input"
             style={{ fontSize: 12, padding: '8px 12px' }}
@@ -127,7 +162,7 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
           />
           <button
             type="button"
-            onClick={handleExtract}
+            onClick={() => handleExtract()}
             disabled={extracting || !extractUrl.trim()}
             className="rg-btn rg-btn-primary"
             style={{ padding: '8px 14px', fontSize: 11, whiteSpace: 'nowrap', opacity: (extracting || !extractUrl.trim()) ? 0.4 : 1 }}
@@ -151,7 +186,9 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
               />
             )}
             <p role="status" className="rg-mono" style={{ fontSize: 9, color: 'var(--ink)', margin: 0 }}>
-              ✓ DATOS EXTRAÍDOS. REVISÁ Y AJUSTÁ SI HACE FALTA.
+              {foreignCurrency(extracted) && extracted.price
+                ? `✓ LISTO. EL PRECIO ESTÁ EN ${extracted.currency} (${formatPrice(extracted.price, extracted.currency!)}): CARGALO EN ${currency}.`
+                : '✓ LISTO. REVISÁ Y AJUSTÁ SI HACE FALTA.'}
             </p>
           </div>
         )}
@@ -232,14 +269,14 @@ export default function AddItemForm({ listId, currency }: { listId: string; curr
         </div>
 
         <div style={{ display: 'flex', gap: 10, paddingTop: 4 }}>
-          <button
+          {!first && <button
             type="button"
             onClick={() => { setOpen(false); setExtractUrl(''); setExtracted(null); setExtractError('') }}
             className="rg-btn rg-btn-ghost"
             style={{ flex: 1, padding: '12px', fontSize: 12 }}
           >
             CANCELAR
-          </button>
+          </button>}
           <button
             type="submit"
             disabled={pending}

@@ -4,6 +4,7 @@ import { useOptimistic, useState, useTransition } from 'react'
 import { moveItem } from '@/app/dashboard/actions'
 import type { Item } from 'shared'
 import ItemCard from './item-card'
+import { useSettle } from '@/lib/use-settle'
 
 type Direction = 'up' | 'down'
 type Move = { id: string; direction: Direction }
@@ -29,6 +30,7 @@ function applyMove(items: Item[], { id, direction }: Move): Item[] {
 export default function ItemList({ items, claims, listId, currency, isSurprise }: Props) {
   const [optimisticItems, moveOptimistically] = useOptimistic(items, applyMove)
   const [, startTransition] = useTransition()
+  const settle = useSettle()
   const [movedId, setMovedId] = useState<string | null>(null)
 
   const handleMove = (id: string, direction: Direction) => {
@@ -36,6 +38,7 @@ export default function ItemList({ items, claims, listId, currency, isSurprise }
     startTransition(async () => {
       moveOptimistically({ id, direction })
       await moveItem(id, listId, direction)
+      settle()
     })
   }
 

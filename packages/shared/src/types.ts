@@ -47,6 +47,10 @@ export interface Item {
   url: string | null
   priority: Priority
   sort_order: number
+  // Today's store price (supabase/migrations/20261229120000_item_live_price.sql). Absent until that migration runs.
+  live_price?: number | null
+  live_price_at?: string | null
+  live_price_checked_at?: string | null
   created_at: string
 }
 

@@ -154,10 +154,11 @@ export default async function DashboardPage() {
                 )}
 
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <Link href={`/dashboard/${list.id}`} className="rg-btn rg-btn-ghost rg-stretch" style={{ flex: 1, padding: '10px', fontSize: 11, justifyContent: 'center' }}>
-                    GESTIONAR
+                  <Link href={`/dashboard/${list.id}`} className={`rg-btn ${total > 0 ? 'rg-btn-ghost' : 'rg-btn-primary'} rg-stretch`} style={{ flex: 1, padding: '10px', fontSize: 11, justifyContent: 'center' }}>
+                    {total > 0 ? 'GESTIONAR' : 'CARGAR REGALOS'}
                   </Link>
-                  {shareUrl && list.privacy_level !== 'private' && (
+                  {/* Nothing to share until there's a gift in it. */}
+                  {shareUrl && total > 0 && list.privacy_level !== 'private' && (
                     <a
                       href={`https://wa.me/?text=${encodeURIComponent(`¡Hola! Esta es mi lista: ${shareUrl}`)}`}
                       target="_blank" rel="noopener noreferrer"
@@ -168,7 +169,7 @@ export default async function DashboardPage() {
                     </a>
                   )}
                 </div>
-                {shareUrl && list.privacy_level !== 'private' && (
+                {shareUrl && total > 0 && list.privacy_level !== 'private' && (
                   <div className="rg-raise" style={{ marginTop: 8 }}>
                     <ShareActions compact url={shareUrl} title={list.title} />
                   </div>

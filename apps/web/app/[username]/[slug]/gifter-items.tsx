@@ -1,10 +1,12 @@
 'use client'
 
 import { useState, useCallback, useEffect, useRef, useTransition, type CSSProperties } from 'react'
-import { formatPrice, type Item } from 'shared'
+import { currentPrice, formatPrice, livePrice, secureUrl, type Item } from 'shared'
 import ClaimButton from './claim-button'
 import PledgeButton from './pledge-button'
 import { releaseClaim } from './actions'
+import { useRouter } from 'next/navigation'
+import { useSettle } from '@/lib/use-settle'
 
 type Props = {
   items: Item[]
@@ -58,6 +60,8 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
   const [cycles,       setCycles]       = useState<Record<string, number>>({})
   const [undoError,    setUndoError]    = useState<{ id: string; message: string } | null>(null)
   const [undoPending,  startUndo]       = useTransition()
+  const router = useRouter()
+  const settle = useSettle()
   const prevClaimed = useRef<Set<string> | null>(null)
   const claimedRefs = useRef<Record<string, HTMLDivElement | null>>({})
 
@@ -98,7 +102,10 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
   const handlePledged = useCallback((itemId: string, releaseToken: string | null) => {
     if (releaseToken) writeToken(itemId, releaseToken)
     setMine(prev => ({ ...prev, [itemId]: releaseToken }))
-  }, [])
+    // The total raised comes from the server.
+    router.refresh()
+    settle()
+  }, [router, settle])
 
   const handleUndo = (itemId: string) => {
     const token = mine[itemId]
@@ -116,6 +123,8 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
       setJustClaimed(prev => { const next = new Set(prev); next.delete(itemId); return next })
       setLastClaimed(null)
       setCycles(prev => ({ ...prev, [itemId]: (prev[itemId] ?? 0) + 1 }))
+      router.refresh()
+      settle()
     })
   }
 
@@ -151,7 +160,9 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
         const strikeLive  = liveFresh.has(item.id) && !isJust
         const showImage   = /^https?:\/\//i.test(item.image_url ?? '') && !brokenImages.has(item.id)
         const raisedSoFar = raised[item.id] ?? 0
-        const remaining   = item.price ? Math.ceil(item.price - raisedSoFar) : 0
+        const isLive      = livePrice(item) !== null
+        const price       = currentPrice(item)
+        const remaining   = price ? Math.ceil(price - raisedSoFar) : 0
 
         return (
           <article key={item.id} aria-label={`${item.title}${claimed ? ', reclamado' : ', disponible'}`}
@@ -177,9 +188,9 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
                 <p style={{ fontSize: 14, color: 'var(--ink-muted)', margin: 0, textDecoration: strikeLive ? 'none' : 'line-through' }}>
                   <span className={strikeLive ? 'rg-strike' : undefined}>{item.title}</span>
                 </p>
-                {item.price && (
+                {price && (
                   <p style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-muted)', marginTop: 3 }}>
-                    ~{currency} {formatPrice(item.price, currency)}
+                    {isLive ? '' : '~'}{currency} {formatPrice(price, currency)}
                   </p>
                 )}
                 {isMine && mine[item.id] && (
@@ -218,10 +229,11 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
                 )}
               </div>
             ) : (
+              <>
               <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                 {showImage ? (
                   <img
-                    src={item.image_url!}
+                    src={secureUrl(item.image_url!)}
                     alt=""
                     width={80}
                     height={80}
@@ -253,13 +265,15 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
                       {item.description}
                     </p>
                   )}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, flexWrap: 'wrap', gap: 8 }}>
-                    {item.price ? (
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700 }}>
-                        ~{currency} {formatPrice(item.price, currency)}
+                    {price && (
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 700 }}>
+                        {isLive ? '' : '~'}{currency} {formatPrice(price, currency)}
+                        {isLive && <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--ink-muted)' }}> en la tienda</span>}
                       </div>
-                    ) : <div />}
-                    <div style={{ display: 'flex', flex: '1 1 100%', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, alignItems: 'flex-start', minWidth: 0 }}>
+                    )}
+                </div>
+              </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10, alignItems: 'center', marginTop: 14 }}>
                       {/^https?:\/\//i.test(item.url ?? '') && (
                         <a href={item.url!} target="_blank" rel="noopener noreferrer"
                           className="rg-btn rg-btn-ghost"
@@ -271,23 +285,24 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
                         <ClaimButton key={`${item.id}-${cycles[item.id] ?? 0}`} itemId={item.id} onClaimed={handleClaimed} />
                       )}
                     </div>
-                  </div>
-                  {sharesOpen && !ownerSurpriseView && item.price && remaining > 0 && (
+                  {sharesOpen && !ownerSurpriseView && price && remaining > 0 && (
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '2px dashed var(--ink)' }}>
+                      {raisedSoFar > 0 ? <>
                       <p className="rg-mono" style={{ fontSize: 9, margin: '0 0 6px' }}>
-                        REGALO COMPARTIDO · {formatPrice(raisedSoFar, currency)} DE {formatPrice(item.price, currency)}
+                        REGALO COMPARTIDO · {formatPrice(raisedSoFar, currency)} DE {formatPrice(price, currency)}
                       </p>
                       <div
                         role="progressbar"
                         aria-label="Lo juntado para este regalo"
                         aria-valuemin={0}
-                        aria-valuemax={item.price}
-                        aria-valuenow={Math.min(raisedSoFar, item.price)}
-                        aria-valuetext={`${formatPrice(raisedSoFar, currency)} de ${formatPrice(item.price, currency)}`}
+                        aria-valuemax={price}
+                        aria-valuenow={Math.min(raisedSoFar, price)}
+                        aria-valuetext={`${formatPrice(raisedSoFar, currency)} de ${formatPrice(price, currency)}`}
                         style={{ height: 8, border: '2px solid var(--ink)', background: 'var(--paper)', marginBottom: 8 }}
                       >
-                        <div style={{ height: '100%', width: `${Math.min(100, (raisedSoFar / item.price) * 100)}%`, background: 'var(--green)' }} />
+                        <div style={{ height: '100%', width: `${Math.min(100, (raisedSoFar / price) * 100)}%`, background: 'var(--green)' }} />
                       </div>
+                      </> : <p className="rg-mono" style={{ fontSize: 9, margin: '0 0 8px' }}>O REGALALO ENTRE VARIOS</p>}
                       <PledgeButton
                         key={`${item.id}-${cycles[item.id] ?? 0}`}
                         itemId={item.id}
@@ -315,8 +330,7 @@ export default function GifterItems({ items, claimedIds, currency, ownerSurprise
                       )}
                     </div>
                   )}
-                </div>
-              </div>
+              </>
             )}
           </article>
         )

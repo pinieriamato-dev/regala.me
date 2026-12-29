@@ -2,10 +2,11 @@
 
 import { useRef, useState, useTransition } from 'react'
 import { deleteItem, editItem, releaseClaim } from '@/app/dashboard/actions'
-import { formatPrice, type Item, type Priority } from 'shared'
+import { formatPrice, livePrice, secureUrl, type Item, type Priority } from 'shared'
 import ConfirmPanel from '@/components/ConfirmPanel'
 import { Field } from '@/components/Field'
 import ItemImageField from './item-image-field'
+import { useSettle } from '@/lib/use-settle'
 
 const PRIORITIES: { value: Priority; label: string }[] = [
   { value: 1, label: 'OPCIONAL' },
@@ -31,6 +32,7 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
   const [actionError, setActionError] = useState<string | null>(null)
   const [deletePending, startDeleteTransition] = useTransition()
   const [releasePending, startReleaseTransition] = useTransition()
+  const settle = useSettle()
   const deleteButtonRef = useRef<HTMLButtonElement>(null)
   const releaseButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -45,6 +47,7 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
     setHidden(true)
     startDeleteTransition(async () => {
       await deleteItem(item.id, listId)
+      settle()
     })
   }
 
@@ -54,6 +57,7 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
     startReleaseTransition(async () => {
       const res = await releaseClaim(item.id, listId)
       if (res.error) setActionError(res.error)
+      settle()
     })
   }
 
@@ -64,7 +68,7 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
         listId={listId}
         currency={currency}
         onCancel={() => setEditing(false)}
-        onSaved={() => setEditing(false)}
+        onSaved={() => { setEditing(false); settle() }}
       />
     )
   }
@@ -80,7 +84,7 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
         {/^https?:\/\//i.test(item.image_url ?? '') && (
           <img
-            src={item.image_url!}
+            src={secureUrl(item.image_url!)}
             alt=""
             style={{ width: 56, height: 56, objectFit: 'cover', border: '2px solid var(--ink)', flexShrink: 0 }}
             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
@@ -126,11 +130,7 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
             </p>
           )}
           <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-            {item.price && (
-              <span className="rg-mono" style={{ fontSize: 10 }}>
-                ~{currency} {formatPrice(item.price, currency)}
-              </span>
-            )}
+            <ItemPrice item={item} currency={currency} />
             {/^https?:\/\//i.test(item.url ?? '') && (
               <a href={item.url!} target="_blank" rel="noopener noreferrer"
                 className="rg-mono" style={{ fontSize: 10, color: 'var(--red-ink)', textDecoration: 'none' }}>
@@ -204,6 +204,26 @@ export default function ItemCard({ item, claimer, listId, currency, isSurprise, 
         </button>
       </div>
     </div>
+  )
+}
+
+// What the store charges today next to what the owner typed, when they differ by more than 1%.
+function ItemPrice({ item, currency }: { item: Item; currency: string }) {
+  const live = livePrice(item)
+  const typed = item.price ? Number(item.price) : null
+  if (live === null) {
+    return typed ? <span className="rg-mono" style={{ fontSize: 11 }}>~{currency} {formatPrice(typed, currency)}</span> : null
+  }
+  const change = typed ? Math.round((live / typed - 1) * 100) : 0
+  return (
+    <span className="rg-mono" style={{ fontSize: 11 }}>
+      {currency} {formatPrice(live, currency)} en la tienda
+      {typed !== null && change !== 0 && (
+        <span style={{ display: 'block', marginTop: 4, color: 'var(--ink-muted)' }}>
+          {change > 0 ? 'Subió' : 'Bajó'} {Math.abs(change)}% · cargaste {formatPrice(typed, currency)}
+        </span>
+      )}
+    </span>
   )
 }
 

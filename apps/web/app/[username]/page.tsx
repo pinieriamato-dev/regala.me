@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { cache } from 'react'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { occasionEmoji } from 'shared'
 import type { OccasionId } from 'shared'
@@ -9,12 +10,25 @@ import { decodeParam } from '@/lib/params'
 
 type Props = { params: Promise<{ username: string }> }
 
+const getProfile = cache(async (username: string) => {
+  const supabase = await createServerSupabase()
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, bio, birthday, avatar_url, instagram')
+    .eq('username', username)
+    .single()
+  return data
+})
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { username: rawUsername } = await params
   const username = decodeParam(rawUsername)
+  const profile = await getProfile(username)
+  if (!profile) notFound()
+  const name = profile.display_name ?? username
   return {
-    title: `Listas de ${username} — regala.me`,
-    description: `Mirá las listas de regalos de ${username} en regala.me.`,
+    title: `Listas de ${name} — regala.me`,
+    description: `Mirá las listas de regalos de ${name} en regala.me.`,
   }
 }
 
@@ -23,17 +37,13 @@ export default async function UserProfilePage({ params }: Props) {
   const username = decodeParam(rawUsername)
   const supabase = await createServerSupabase()
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, username, display_name, bio, birthday, avatar_url, instagram')
-    .eq('username', username)
-    .single()
-
+  const profile = await getProfile(username)
   if (!profile) notFound()
 
+  // Only lists with something in them: every account is born with an empty "Mi lista".
   const { data: lists } = await supabase
     .from('wishlists')
-    .select('id, title, slug, occasion, occasion_date, created_at')
+    .select('id, title, slug, occasion, occasion_date, created_at, items!inner(id)')
     .eq('owner_id', profile.id)
     .eq('privacy_level', 'public')
     .order('created_at', { ascending: false })

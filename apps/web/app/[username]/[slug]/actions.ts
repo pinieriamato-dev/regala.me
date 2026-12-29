@@ -6,6 +6,7 @@ import { after } from 'next/server'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { notifyOwnerOfClaim } from '@/lib/notify-owner'
 import { z } from 'zod'
+import { currentPrice } from 'shared'
 import { trackEvent } from '@/lib/analytics'
 
 type ClaimState = { error?: string; success?: boolean; releaseToken?: string | null } | null
@@ -163,14 +164,16 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
   // Surprise lists never show money raised, so they can't be shared.
   const { data: item } = await supabase
     .from('items')
-    .select('id, price, wishlists!inner(privacy_level, is_surprise)')
+    .select('*, wishlists!inner(privacy_level, is_surprise)')
     .eq('id', itemId.data)
     .in('wishlists.privacy_level', ['public', 'link_only'])
     .single()
 
   // The embedded list is a single row (many-to-one), though the generated types read it as an array.
   const list = item?.wishlists as unknown as { is_surprise: boolean } | undefined
-  if (!item || !item.price || !list || list.is_surprise) {
+  // Same amount the gifter sees on the page: today's store price when there is one.
+  const price = item ? currentPrice(item) : null
+  if (!item || !price || !list || list.is_surprise) {
     return { error: 'No se pudo aportar a este regalo.' }
   }
 
@@ -183,7 +186,7 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
   if (rows.some(r => !r.is_group_gift)) return { error: '¡Ya alguien lo reclamó entero!' }
 
   const raised = rows.reduce((sum, r) => sum + Number(r.contribution_amount ?? 0), 0)
-  const remaining = Math.ceil(Number(item.price) - raised)
+  const remaining = Math.ceil(price - raised)
   if (remaining <= 0) return { error: '¡Ya llegó al monto del regalo!' }
   if (amount > remaining) return { error: `Lo que falta es $${remaining.toLocaleString('es-AR')}.` }
 

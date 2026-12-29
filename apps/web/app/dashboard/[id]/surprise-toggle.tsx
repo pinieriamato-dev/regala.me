@@ -2,15 +2,17 @@
 
 import { useState, useTransition } from 'react'
 import { updateSurprise } from '@/app/dashboard/actions'
+import { useSettle } from '@/lib/use-settle'
 
 export default function SurpriseToggle({ listId, current }: { listId: string; current: boolean }) {
   const [value,   setValue]        = useState(current)
   const [pending, startTransition] = useTransition()
+  const settle = useSettle()
 
   const toggle = (next: boolean) => {
     if (next === value || pending) return
     setValue(next)
-    startTransition(async () => { await updateSurprise(listId, next) })
+    startTransition(async () => { await updateSurprise(listId, next); settle() })
   }
 
   return (

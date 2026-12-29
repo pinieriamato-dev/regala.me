@@ -1,9 +1,10 @@
 import { createServerSupabase } from '@/lib/supabase/server'
 import { redirect, notFound } from 'next/navigation'
+import { after } from 'next/server'
 import { occasionEmoji } from 'shared'
 import type { Item, OccasionId } from 'shared'
 import Link from 'next/link'
-import { deleteWishlist, addItem } from '@/app/dashboard/actions'
+import { deleteWishlist } from '@/app/dashboard/actions'
 import AddItemForm from './add-item-form'
 import DeleteWishlistButton from './delete-wishlist-button'
 import ItemList from './item-list'
@@ -12,6 +13,7 @@ import SurpriseToggle from './surprise-toggle'
 import TrackedLink from '@/components/TrackedLink'
 import SharedElement from '@/components/SharedElement'
 import ShareActions from '@/components/ShareActions'
+import { refreshLivePrices } from '@/lib/live-prices'
 
 type Props = {
   params: Promise<{ id: string }>
@@ -57,7 +59,63 @@ export default async function ListDetailPage({ params, searchParams }: Props) {
   const shareUrl = `${process.env.NEXT_PUBLIC_SITE_URL ?? 'https://regala.me'}/${username}/${list.slug}`
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`¡Hola! Esta es mi lista de regalos para ${list.title}:\n${shareUrl}`)}`
 
+  const isEmpty = itemIds.length === 0
+
+  // After the response is sent: nobody waits for the stores.
+  after(() => refreshLivePrices((items ?? []) as Item[], list.currency))
+
   const deleteWithId = deleteWishlist.bind(null, id)
+
+  const shareCard = (
+    <div className="rg-card-ink" style={{ padding: '20px 22px', marginBottom: 24 }}>
+      {list.privacy_level === 'private' ? (
+        <>
+          <div className="rg-mono" style={{ fontSize: 9, color: 'var(--paper-muted)', marginBottom: 6 }}>🔒 LISTA PRIVADA</div>
+          <p style={{ fontFamily: 'var(--font-mono)', fontSize: 12, wordBreak: 'break-all', marginBottom: 16, opacity: 0.8 }}>{shareUrl}</p>
+          <p style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--paper-muted)', margin: 0 }}>
+            SOLO VOS PODÉS VER ESTA LISTA. CAMBIÁ LA PRIVACIDAD PARA COMPARTIRLA.
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="rg-mono" style={{ fontSize: 9, color: 'var(--paper-muted)', marginBottom: 6 }}>
+            {list.privacy_level === 'link_only' ? '🔗 LINK PRIVADO — SOLO QUIEN TENGA EL LINK PUEDE VERLA' : list.privacy_level === 'friends' ? '👥 SOLO AMIGOS — LA VEN TUS AMIGOS EN LA APP' : 'LINK PÚBLICO DE TU LISTA'}
+          </div>
+          <div style={{ marginBottom: 16 }}>
+            <ShareActions url={shareUrl} title={list.title} />
+          </div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <TrackedLink
+              href={whatsappUrl}
+              listId={list.id}
+              event="list_shared"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rg-btn"
+              style={{
+                flex: 1, padding: '10px', fontSize: 11, justifyContent: 'center',
+                background: '#25D366', color: 'var(--ink)', border: '2px solid var(--ink)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              COMPARTIR POR WHATSAPP
+            </TrackedLink>
+            <a
+              href={`/${username}/${list.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rg-btn rg-btn-ghost"
+              style={{ padding: '10px 16px', fontSize: 11 }}
+            >
+              VER VISTA
+            </a>
+          </div>
+        </>
+      )}
+      <PrivacyEditor listId={id} current={(list.privacy_level ?? 'public') as 'public' | 'link_only' | 'private' | 'friends'} />
+      <SurpriseToggle listId={id} current={list.is_surprise ?? false} />
+    </div>
+  )
 
   return (
     <div style={{ maxWidth: 680, margin: '0 auto' }}>
@@ -94,72 +152,32 @@ export default async function ListDetailPage({ params, searchParams }: Props) {
         {!list.is_default && <DeleteWishlistButton action={deleteWithId} />}
       </div>
 
-      {/* Share card */}
-      <div className="rg-card-ink" style={{ padding: '20px 22px', marginBottom: 24 }}>
-        {list.privacy_level === 'private' ? (
-          <>
-            <div className="rg-mono" style={{ fontSize: 9, color: 'var(--paper-muted)', marginBottom: 6 }}>🔒 LISTA PRIVADA</div>
-            <p style={{ fontFamily: 'var(--font-mono)', fontSize: 12, wordBreak: 'break-all', marginBottom: 16, opacity: 0.8 }}>{shareUrl}</p>
-            <p style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--paper-muted)', margin: 0 }}>
-              SOLO VOS PODÉS VER ESTA LISTA. CAMBIÁ LA PRIVACIDAD PARA COMPARTIRLA.
-            </p>
-          </>
-        ) : (
-          <>
-            <div className="rg-mono" style={{ fontSize: 9, color: 'var(--paper-muted)', marginBottom: 6 }}>
-              {list.privacy_level === 'link_only' ? '🔗 LINK PRIVADO — SOLO QUIEN TENGA EL LINK PUEDE VERLA' : list.privacy_level === 'friends' ? '👥 SOLO AMIGOS — LA VEN TUS AMIGOS EN LA APP' : 'LINK PÚBLICO DE TU LISTA'}
+      {/* An empty list has nothing to share yet, so loading the first gift goes first. */}
+      {isEmpty ? (
+        <>
+          <div style={{ marginBottom: 28 }}>
+            <AddItemForm listId={id} currency={list.currency} first />
+          </div>
+          {shareCard}
+        </>
+      ) : (
+        <>
+          {shareCard}
+          <div style={{ marginBottom: 16 }}>
+            <div className="rg-mono" style={{ fontSize: 10, marginBottom: 14 }}>
+              REGALOS ({(items ?? []).length})
             </div>
-            <div style={{ marginBottom: 16 }}>
-              <ShareActions url={shareUrl} title={list.title} />
-            </div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <TrackedLink
-                href={whatsappUrl}
-                listId={list.id}
-                event="list_shared"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rg-btn"
-                style={{
-                  flex: 1, padding: '10px', fontSize: 11, justifyContent: 'center',
-                  background: '#25D366', color: 'var(--ink)', border: '2px solid var(--ink)',
-                  boxShadow: 'var(--shadow-sm)',
-                }}
-              >
-                COMPARTIR POR WHATSAPP
-              </TrackedLink>
-              <a
-                href={`/${username}/${list.slug}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rg-btn rg-btn-ghost"
-                style={{ padding: '10px 16px', fontSize: 11 }}
-              >
-                VER VISTA
-              </a>
-            </div>
-          </>
-        )}
-        <PrivacyEditor listId={id} current={(list.privacy_level ?? 'public') as 'public' | 'link_only' | 'private' | 'friends'} />
-        <SurpriseToggle listId={id} current={list.is_surprise ?? false} />
-      </div>
-
-      {/* Items */}
-      <div style={{ marginBottom: 16 }}>
-        <div className="rg-mono" style={{ fontSize: 10, marginBottom: 14 }}>
-          REGALOS ({(items ?? []).length})
-        </div>
-        <ItemList
-          items={(items ?? []) as Item[]}
-          claims={Object.fromEntries(claimMap)}
-          listId={id}
-          currency={list.currency}
-          isSurprise={list.is_surprise ?? false}
-        />
-      </div>
-
-      {/* Add item form */}
-      <AddItemForm listId={id} currency={list.currency} />
+            <ItemList
+              items={(items ?? []) as Item[]}
+              claims={Object.fromEntries(claimMap)}
+              listId={id}
+              currency={list.currency}
+              isSurprise={list.is_surprise ?? false}
+            />
+          </div>
+          <AddItemForm listId={id} currency={list.currency} />
+        </>
+      )}
     </div>
   )
 }

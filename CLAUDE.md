@@ -69,7 +69,9 @@ items (
   id PK, wishlist_id → wishlists.id, title, description nullable,
   price NUMERIC nullable, image_url nullable, url nullable,
   priority INT,                   -- 1=opcional 2=me gusta 3=esencial
-  sort_order INT, created_at TIMESTAMPTZ
+  sort_order INT, created_at TIMESTAMPTZ,
+  live_price NUMERIC nullable,    -- what the store charges now; `price` stays as the owner typed it
+  live_price_at, live_price_checked_at TIMESTAMPTZ nullable  -- a trigger clears the three when url changes
 )
 
 claims (
@@ -222,7 +224,9 @@ All mutations go through Server Actions in `app/dashboard/actions.ts`, most wire
 `"1.234,56"`) via locale-aware separator detection before parsing — see `addItemSchema` in
 `actions.ts` if touching price handling.
 
-All actions call `revalidatePath()` after mutations.
+All actions call `revalidatePath()` after mutations. Client components that call one must also call `settle()` from
+`useSettle()` (`lib/use-settle.ts`) in a component that stays mounted: without it the saved change sometimes
+doesn't show until the next tap.
 
 ### Route params (Next.js 15)
 Params are **Promises** in Next.js 15 App Router. Always await:
@@ -351,8 +355,16 @@ URL: `regala.me/{username}/{slug}`
 
 Endpoint: `GET /api/extract-product?url=<encoded-url>`
 
-Generic path: fetches the URL server-side (Googlebot UA, 8s timeout, 200KB limit), extracts OG tags,
-JSON-LD product price, falls back to `og:price:amount`/regex.
+The route is a thin wrapper over `fetchProduct()` in `apps/web/lib/product.ts` (network, SSRF guard, Mercado Libre).
+Parsing is pure and tested: `parseProductPage()` in `packages/shared/src/product-html.ts`.
+Generic path: fetches the URL server-side (Googlebot UA, 8s timeout, 1MB limit: Carrefour, Jumbo and Easy put
+the product past the first 200KB). The price comes from the meta tag first and JSON-LD second, because Jumbo's
+JSON-LD carries the 2x1 price. `price_trusted` is false when it was only guessed from the page text.
+
+**Live prices** (`apps/web/lib/live-prices.ts`): after a list is viewed, `after()` re-reads up to 5 stores whose
+price is older than 24h and saves `items.live_price`. Always show prices through `currentPrice()`/`livePrice()`
+from `shared`: they drop a reading older than 10 days or too far from what the owner typed. Needs
+`SUPABASE_SERVICE_ROLE_KEY`; without it nothing refreshes and the typed price is shown.
 
 **SSRF guard (do not remove)**: resolves the hostname via DNS first and blocks private/loopback/
 link-local ranges post-resolution, and re-checks every redirect hop. DNS failures are treated as blocked.
@@ -367,7 +379,8 @@ token (cached module-level, ~6h TTL) is used to call `/products/{id}` (catalog) 
 slug-derived title only (no price/image). As of Oct 2026, listing links (`articulo.mercadolibre…/MLA-…`)
 still only get the slug title — the token is likely missing a scope; check the ML app.
 
-Returns `{ title, description, image_url, price, url }`. Used by `add-item-form.tsx` to pre-fill
+Returns `{ title, description, image_url, price, currency, price_trusted, url }`. A price in another currency
+is not filled in. Used by `add-item-form.tsx` to pre-fill
 item fields.
 
 ---
