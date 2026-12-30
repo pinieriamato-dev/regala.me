@@ -64,6 +64,12 @@ const addItemSchema = z.object({
   priority: z.coerce.number().int().min(1).max(3).default(1),
 })
 
+// "Mi lista" is edited on /dashboard and the others on their own page.
+function revalidateList(listId: string) {
+  revalidatePath('/dashboard')
+  revalidatePath(`/dashboard/${listId}`)
+}
+
 export type CreateWishlistResult = { error: string } | { redirectTo: string } | null
 
 export async function createWishlist(_prevState: CreateWishlistResult, formData: FormData): Promise<CreateWishlistResult> {
@@ -200,8 +206,7 @@ export async function updateWishlist(listId: string, formData: FormData): Promis
     .from('wishlists').update(parsed.data).eq('id', listId).eq('owner_id', user.id).select('id')
   if (error || !data?.length) return { error: 'No se pudo guardar. Probá de nuevo.' }
 
-  revalidatePath('/dashboard')
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
   return {}
 }
 
@@ -217,8 +222,7 @@ export async function updatePaper(listId: string, paper: PaperId): Promise<{ err
     .from('wishlists').update({ paper: parsed.data }).eq('id', listId).eq('owner_id', user.id).select('id')
   if (error || !data?.length) return { error: 'No se pudo guardar el papel. Probá de nuevo.' }
 
-  revalidatePath('/dashboard')
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
   return {}
 }
 
@@ -233,7 +237,7 @@ export async function updatePrivacy(listId: string, privacyLevel: 'public' | 'li
     .eq('id', listId)
     .eq('owner_id', user.id)
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function mergeWishlists(sourceId: string, targetId: string): Promise<{ error: string } | undefined> {
@@ -281,8 +285,7 @@ export async function mergeWishlists(sourceId: string, targetId: string): Promis
   if (countError || left !== 0) return failed
 
   await supabase.from('wishlists').delete().eq('id', sourceId).eq('owner_id', user.id)
-  revalidatePath('/dashboard')
-  revalidatePath(`/dashboard/${targetId}`)
+  revalidateList(targetId)
   redirect(`/dashboard/${targetId}?merged=1`)
 }
 
@@ -339,7 +342,7 @@ export async function addItem(listId: string, formData: FormData): Promise<{ err
     has_url: parsed.data.url !== null,
   })
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function editItem(itemId: string, listId: string, formData: FormData): Promise<{ error?: string } | undefined> {
@@ -371,7 +374,7 @@ export async function editItem(itemId: string, listId: string, formData: FormDat
   }).eq('id', itemId).eq('wishlist_id', listId)
   if (updateError) return { error: 'No se pudo guardar el regalo. Probá de nuevo.' }
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function deleteItem(itemId: string, listId: string) {
@@ -385,7 +388,7 @@ export async function deleteItem(itemId: string, listId: string) {
 
   await supabase.from('items').delete().eq('id', itemId).eq('wishlist_id', listId)
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function moveItem(itemId: string, listId: string, direction: 'up' | 'down') {
@@ -418,7 +421,7 @@ export async function moveItem(itemId: string, listId: string, direction: 'up' |
       .map((row) => supabase.from('items').update({ sort_order: row.to }).eq('id', row.id))
   )
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function releaseClaim(itemId: string, listId: string): Promise<{ error?: string }> {
@@ -434,6 +437,6 @@ export async function releaseClaim(itemId: string, listId: string): Promise<{ er
   const { data: released, error } = await supabase.rpc('release_claim_as_owner', { p_item_id: itemId })
   if (error || !released) return { error: 'No se pudo desenvolver. Probá de nuevo.' }
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
   return {}
 }

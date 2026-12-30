@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { paperFor } from 'shared'
+import { SITE_URL } from '@/lib/site'
 
 type ClaimNotice = {
   listId: string
@@ -7,7 +8,6 @@ type ClaimNotice = {
   claimerName: string
 }
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'https://regala.me'
 const FROM = 'Regala.Me <no-reply@app.regala.me>'
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }

@@ -62,3 +62,4 @@ export function createSlug(title: string): string {
     randomSuffix()
   )
 }
+export * from './people'

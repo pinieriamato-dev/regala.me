@@ -84,6 +84,8 @@ button:disabled { cursor: default; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 14px; }
 @media (min-width: 720px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 20px; } }
 @media (min-width: 1024px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tiles.is-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 720px) { .tiles.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .tile { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 0; text-align: left; color: inherit; text-decoration: none; }
 .tile-photo { position: relative; width: 100%; aspect-ratio: 1; border-radius: var(--radius-photo); overflow: hidden; background-color: var(--tint); }
 .tile-name { margin-top: 10px; line-height: 1.2; font-weight: 500; overflow-wrap: anywhere; }
@@ -169,6 +171,14 @@ button.line, a.line { cursor: pointer; }
 .face.is-big { width: 88px; height: 88px; font-size: 30px; }
 .face img { width: 100%; height: 100%; object-fit: cover; }
 
+/* A friend: who, when, and the first things they want. */
+.friends { display: grid; gap: 28px 40px; }
+@media (min-width: 900px) { .friends { grid-template-columns: 1fr 1fr; } }
+.friend { display: block; color: inherit; text-decoration: none; }
+.friend-gifts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.friend-gifts > span { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background-color: var(--tint); --ribbon: 4px; }
+.friend-gifts .photo-words { padding: 6px; font-size: 13px; }
+
 /* ── Sheet: slides up on phones, sits centred on wider screens (components/Sheet.tsx) ── */
 .sheet {
   position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 92dvh; margin: 0; padding: 20px 20px calc(28px + env(safe-area-inset-bottom));
@@ -194,8 +204,11 @@ button.line, a.line { cursor: pointer; }
 /* ── Header, bottom bar, notices ── */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1120px; margin: 0 auto; padding: 10px 20px; min-height: 64px; }
 .logo { display: inline-flex; align-items: center; min-height: 44px; font-size: 24px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
-.nav { display: flex; gap: 20px; }
+.nav { display: flex; gap: 20px; white-space: nowrap; }
+@media (max-width: 359px) { .topbar { gap: 10px; } .logo { font-size: 21px; } .nav { gap: 14px; } .topbar .nav a { font-size: 16px; } }
 .nav a { display: inline-flex; align-items: center; min-height: 44px; font-size: 17px; font-weight: 500; color: var(--ink); text-decoration: none; }
+.nav a[aria-current="page"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.nav .dot { width: 9px; height: 9px; margin-left: 5px; align-self: flex-start; margin-top: 11px; border-radius: 50%; background: var(--danger); }
 .nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .bottom-bar { position: sticky; z-index: 5; bottom: 0; margin: 28px -20px 0; padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
 @media (min-width: 720px) { .bottom-bar { margin-inline: 0; padding-inline: 0; } }

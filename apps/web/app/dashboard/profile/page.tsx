@@ -31,9 +31,9 @@ export default async function ProfilePage() {
       <ProfileForm profile={profile ? { ...profile, phone: contact?.phone ?? null } : null} email={user.email ?? ''} />
       {url && (
         <section className="section">
-          <h2 className="t-sub mb-1">Todas tus listas en un link</h2>
-          <p className="mb-4 muted">Se ven solo las que puede abrir cualquiera.</p>
-          <ShareActions url={url} label="Link de tu perfil" title="Mis listas de regalos" message="Hola, acá están mis listas de regalos:" />
+          <h2 className="t-sub mb-1">Tu link</h2>
+          <p className="mb-4 muted">Muestra tu lista y las que hiciste aparte, si las puede abrir cualquiera.</p>
+          <ShareActions url={url} label="Link de tu perfil" title="Mi lista de regalos" message="Hola, acá está mi lista de regalos:" />
         </section>
       )}
       <form action={signOut} className="section text-center">

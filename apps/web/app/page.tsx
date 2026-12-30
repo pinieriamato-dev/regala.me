@@ -10,6 +10,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 
 const FAQS = [
   { q: '¿Quien me regala tiene que crear una cuenta?', a: 'No. Abre el link, elige un regalo y pone su nombre. Tampoco tiene que instalar nada.' },
+  { q: '¿Tiene que ser para un cumple?', a: 'No. Tenés una lista tuya para todo el año y vas anotando lo que querés. Si un cumple o un casamiento necesita la suya, la hacés aparte.' },
   { q: '¿Puedo pedir algo que no esté en una tienda?', a: 'Sí. Escribís “una torta de chocolate” o “una planta para el balcón” y listo. La foto, el precio y el link son opcionales.' },
   { q: '¿Puedo no enterarme de qué me van a regalar?', a: 'Sí. Si la lista es sorpresa, no te mostramos qué regalos eligieron ni quién. Tus invitados sí lo ven, para no repetir.' },
   { q: '¿Quién puede ver mi lista?', a: 'Vos elegís: cualquiera, solo quien tenga el link, tus amigos en regala.me o nadie más que vos.' },

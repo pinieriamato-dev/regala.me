@@ -94,7 +94,7 @@ export default function ListEditor({ list, items: serverItems, claims, paper: sa
       </div>
       <p className="t-lead mt-2 mb-7">
         {day && `${day}. `}
-        {list.is_surprise ? 'Es sorpresa: no te mostramos cuáles ya eligieron.' : items.length === 0 ? 'Sumá lo primero que se te ocurra.' : ''}
+        {list.is_surprise ? 'Es sorpresa: no te mostramos cuáles ya eligieron.' : items.length === 0 ? list.is_default ? 'Anotá lo que quieras cuando se te ocurra. Tus amigos la ven todo el año.' : 'Sumá lo primero que se te ocurra.' : ''}
       </p>
 
       {merged && <p role="status" className="notice mb-6">Listo, ya están todos los regalos acá.</p>}

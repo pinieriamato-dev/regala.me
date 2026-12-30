@@ -43,9 +43,12 @@ export function SettingsSheet({ list, onSaved, onClose }: { list: ListInfo; onSa
         <Field label="Nombre">
           <input name="title" className="input" required maxLength={120} autoComplete="off" autoCapitalize="sentences" defaultValue={list.title} />
         </Field>
-        <Field label="Fecha">
-          <input name="occasion_date" type="date" className="input" defaultValue={list.occasion_date?.slice(0, 10) ?? ''} />
-        </Field>
+        {/* The general list isn't for any day. */}
+        {(!list.is_default || list.occasion_date) && (
+          <Field label="Fecha">
+            <input name="occasion_date" type="date" className="input" defaultValue={list.occasion_date?.slice(0, 10) ?? ''} />
+          </Field>
+        )}
         <div><PrivacyFields privacy={list.privacy} surprise={list.is_surprise} /></div>
         {error && <p role="alert" className="error" style={{ margin: 0 }}>{error}</p>}
         <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Guardando…' : 'Guardar'}</button>

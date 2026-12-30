@@ -199,6 +199,7 @@ daysUntil(dateStr)    // → 'en X días' | '¡Hoy!' | null (occasionEmoji and d
 paperFor(list)        // → the list's paper, or the one of its occasion
 sortGifts(items)      // → favourites first, then sort_order. The order every screen uses
 publicTitle(title, owner) // → "Mi cumple" + Ana = "El cumple de Ana"
+personQuery(raw), matchesPerson(query, person), daysToBirthday(date, today) // people search and friends' birthdays
 createSlug(title)     // → kebab-case + base36 timestamp (unique)
 ```
 
@@ -221,6 +222,7 @@ into a message. Those actions have `(prevState, formData)` signatures. Outside a
 - `addItem(listId, formData)` / `editItem(itemId, listId, formData)` / `deleteItem(itemId, listId)`
 - `updateProfile(prevState, formData)` → display_name/bio/birthday/avatar_url
 - `updateWishlist(listId, formData)` → name, date, privacy and surprise together ("Ajustes")
+- Friends live in `app/dashboard/amigos/actions.ts`: `searchPeople`, `sendFriendRequest`, `acceptFriendRequest`, `removeFriendship`
 - `updatePrivacy(listId, privacyLevel)`, `updatePaper(listId, paper)`
 - `mergeWishlists(sourceId, targetId)` → moves all items in one UPDATE, renumbers them after the target's,
   deletes the source only once it's verified empty, then redirects to `/dashboard/{target}?merged=1`.
@@ -254,6 +256,13 @@ Dynamic params arrive **still percent-encoded** (`ana+x` → `"ana%2Bx"`). Any p
 - `cookies()` from `next/headers` returns `Promise` — always `await` it.
 - `EventTarget & HTMLInputElement` issue in TS 5.9 — use `(e.target as HTMLInputElement).value`.
 - `tsconfig.base.json` must include `"lib": ["ES2022", "dom", "dom.iterable"]` for browser types.
+
+### One general list, the rest are extras
+- Every account has one general list, "Mi lista" (`wishlists.is_default`, created by a DB trigger). `/dashboard` is that list, open to edit;
+  `/dashboard/<its id>` redirects there. Lists for an occasion sit below it and use `/dashboard/[id]`. The plan is to charge for those later: nothing is charged or announced yet.
+- `/{username}` shows the gifts of "Mi lista" (public, or `friends` for accepted friends), then the other lists. It's the link people share and the one
+  they invite with. Build list links with `listPath()` from `@/lib/site`.
+- Friends: `FriendButton` handles every state. Requests are never auto-accepted. The dot on "Amigos" in `AppBar` is the only notice of a request.
 
 ---
 
@@ -300,7 +309,7 @@ Mobile's `add-item.tsx` uses `Date.now()` for `sort_order`. Web's `addItem()` se
 
 ## 10. Public Gifter View
 
-URL: `regala.me/{username}/{slug}`
+URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}` (any list). Both render `gift-list.tsx`
 
 - **Server component**, `revalidate = 0` (always fresh)
 - Shows lists with `privacy_level` `public` or `link_only`, and `friends` to accepted friends; `private` shows the not-found page

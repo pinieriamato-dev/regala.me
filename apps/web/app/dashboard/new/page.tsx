@@ -33,7 +33,8 @@ export default function NewListPage() {
         <span className={`wrapped paper p-${paper}`}><span className="tag is-title">{title.trim() || 'Tu lista'}</span></span>
       </div>
       <div>
-        <h1 className="t-title mb-7">Lista nueva</h1>
+        <h1 className="t-title">Una lista aparte</h1>
+        <p className="t-lead mt-3 mb-7">Para una ocasión, con su propio link. Tu lista de siempre queda como está.</p>
         <form
           {...form}
           className="stack"
