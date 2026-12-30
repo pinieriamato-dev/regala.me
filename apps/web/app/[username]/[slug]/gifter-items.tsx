@@ -17,13 +17,11 @@ type Props = {
   currency: string
   paper: PaperId
   ownerName: string
-  surprise: boolean
-  // On surprise lists the server sends the owner no claim data at all, so nothing here can leak it.
+  // The server sends the owner no claim data at all, so nothing here can leak it.
   ownerView: boolean
-  // Amount already pledged per item by people sharing a gift. Empty on surprise lists.
-  raised: Record<string, number>
-  // False on surprise lists: a shared gift would show how much was raised.
-  sharesOpen: boolean
+  // Item id → how many people are sharing it and looking for more.
+  groups: Record<string, number>
+  canShare: boolean
   demo?: boolean
 }
 
@@ -44,7 +42,7 @@ function without<T>(record: Record<string, T>, id: string): Record<string, T> {
   return next
 }
 
-export default function GifterItems({ items, claimedIds, currency, paper, ownerName, surprise, ownerView, raised: serverRaised, sharesOpen, demo = false }: Props) {
+export default function GifterItems({ items, claimedIds, currency, paper, ownerName, ownerView, groups: serverGroups, canShare, demo = false }: Props) {
   const [claimed, setClaimed] = useState<Set<string>>(() => new Set(claimedIds))
   // Gifts this browser took → undo token (null when it can't be undone).
   const [mine, setMine] = useState<Record<string, string | null>>({})
@@ -53,11 +51,10 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
   const [openId, setOpenId] = useState<string | null>(null)
   const [undoError, setUndoError] = useState<string | null>(null)
   const [undoPending, startUndo] = useTransition()
-  const [demoRaised, setDemoRaised] = useState<Record<string, number>>({})
+  const [groups, setGroups] = useState(serverGroups)
   const router = useRouter()
   const settle = useSettle()
   const seen = useRef<Set<string> | null>(null)
-  const raised = demo ? { ...serverRaised, ...demoRaised } : serverRaised
 
   // Server refreshes (live claims) carry the authoritative set; follow them.
   useEffect(() => {
@@ -67,7 +64,17 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
     if (before) setFresh(prev => new Set([...prev, ...claimedIds.filter(id => !before.has(id))]))
   }, [claimedIds])
 
-  // Tokens for whole gifts and for parts of a shared one, which don't mark the gift as taken.
+  useEffect(() => setGroups(serverGroups), [serverGroups])
+
+  // A link to one gift (?regalo=…), sent by someone looking for company, opens it.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('regalo')
+    if (id && items.some(i => i.id === id)) setOpenId(id)
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Tokens for whole gifts and for shared ones, which aren't taken until the group is complete.
   useEffect(() => {
     if (demo) return
     const found: Record<string, string> = {}
@@ -91,12 +98,25 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
     setFresh(prev => new Set([...prev, id]))
   }
 
-  // A part keeps the gift open for others: only the undo token is kept. The total comes from the server.
-  const handlePledged = (id: string, token: string | null, amount = 0) => {
-    if (demo) setDemoRaised(prev => ({ ...prev, [id]: amount }))
-    else if (token) writeToken(id, token)
+  // Joining doesn't wrap the gift: it stays open for others until someone says the group is complete.
+  const handleJoined = (id: string, token: string) => {
+    if (!demo) writeToken(id, token)
     setMine(prev => ({ ...prev, [id]: token }))
+    setGroups(prev => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
     refresh()
+  }
+
+  const handleClosed = (id: string, closed: boolean, people: number) => {
+    setClaimed(prev => { const next = new Set(prev); if (closed) next.add(id); else next.delete(id); return next })
+    if (closed) setFresh(prev => new Set([...prev, id]))
+    setGroups(prev => (closed ? without(prev, id) : { ...prev, [id]: people }))
+    refresh()
+  }
+
+  // The token no longer belongs to anyone on this gift.
+  const forget = (id: string) => {
+    if (!demo) writeToken(id, null)
+    setMine(prev => without(prev, id))
   }
 
   const handleUndo = (id: string) => {
@@ -112,7 +132,7 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
       setClaimed(prev => { const next = new Set(prev); next.delete(id); return next })
       setFresh(prev => { const next = new Set(prev); next.delete(id); return next })
       setMine(prev => without(prev, id))
-      setDemoRaised(prev => without(prev, id))
+      setGroups(prev => (prev[id] > 1 ? { ...prev, [id]: prev[id] - 1 } : without(prev, id)))
       refresh()
     })
   }
@@ -127,13 +147,10 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
         {items.map((item, index) => {
           const state = stateOf(item.id)
           const price = currentPrice(item)
-          const got = raised[item.id] ?? 0
           const favourite = isFavourite(item)
           const meta = [
-            !price ? null
-              : got >= price ? 'Ya juntaron todo'
-              : got > 0 ? `Faltan $${formatPrice(Math.ceil(price - got), currency)} de $${formatPrice(price, currency)}`
-              : `$${formatPrice(price, currency)}${currency !== 'ARS' ? ` ${currency}` : ''}`,
+            price ? `$${formatPrice(price, currency)}${currency !== 'ARS' ? ` ${currency}` : ''}` : null,
+            !groups[item.id] ? null : item.id in mine ? 'Estás buscando con quién compartirlo' : 'Buscan con quién compartirlo',
             favourite ? (favourites > 1 ? 'De lo que más quiere' : 'Es lo que más quiere') : null,
           ].filter(Boolean).join('. ')
           return (
@@ -165,17 +182,17 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
           paper={paper}
           currency={currency}
           ownerName={ownerName}
-          surprise={surprise}
           ownerView={ownerView}
-          raised={raised[open.id] ?? 0}
-          sharesOpen={sharesOpen}
-          hasPledged={open.id in mine && !claimed.has(open.id)}
-          canUndo={!!mine[open.id]}
+          people={groups[open.id] ?? 0}
+          canShare={canShare}
+          token={mine[open.id] ?? null}
           undoPending={undoPending}
           undoError={undoError}
           demo={demo}
           onClaimed={token => handleClaimed(open.id, token)}
-          onPledged={(token, amount) => handlePledged(open.id, token, amount)}
+          onJoined={token => handleJoined(open.id, token)}
+          onClosed={(closed, people) => handleClosed(open.id, closed, people)}
+          onForget={() => forget(open.id)}
           onUndo={() => handleUndo(open.id)}
           onClose={() => setOpenId(null)}
         />

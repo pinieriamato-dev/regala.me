@@ -2,10 +2,9 @@
 
 import { useId, useOptimistic, useRef, useState, useTransition } from 'react'
 import { formatPrice, isFavourite, livePrice, occasionDay, secureUrl, type Item, type PaperId } from 'shared'
-import { addItem, deleteItem, moveItem, releaseClaim, updatePaper } from '@/app/dashboard/actions'
+import { addItem, deleteItem, moveItem, updatePaper } from '@/app/dashboard/actions'
 import GiftPhoto from '@/components/GiftPhoto'
 import PaperPicker from '@/components/PaperPicker'
-import Wrapped from '@/components/Wrapped'
 import { useSettle } from '@/lib/use-settle'
 import GiftForm, { type Draft } from './gift-form'
 import { SettingsSheet, ShareSheet, type ListInfo } from './list-sheets'
@@ -18,8 +17,6 @@ type Props = {
   list: ListInfo & { occasion: string | null; currency: string }
   // Already in the order to show (sortGifts).
   items: Item[]
-  // Item id → who took it. Always empty on surprise lists: the server doesn't even query it.
-  claims: Record<string, string>
   paper: PaperId
   shareUrl: string
   publicPath: string
@@ -37,7 +34,7 @@ function apply(items: Item[], change: Change): Item[] {
   return next
 }
 
-export default function ListEditor({ list, items: serverItems, claims, paper: savedPaper, shareUrl, publicPath, merged }: Props) {
+export default function ListEditor({ list, items: serverItems, paper: savedPaper, shareUrl, publicPath, merged }: Props) {
   const [items, change] = useOptimistic(serverItems, apply)
   const [paper, setPaper] = useState(savedPaper)
   const [picking, setPicking] = useState(false)
@@ -94,7 +91,7 @@ export default function ListEditor({ list, items: serverItems, claims, paper: sa
       </div>
       <p className="t-lead mt-2 mb-7">
         {day && `${day}. `}
-        {list.is_surprise ? 'Es sorpresa: no te mostramos cuáles ya eligieron.' : items.length === 0 ? list.is_default ? 'Anotá lo que quieras cuando se te ocurra. Tus amigos la ven todo el año.' : 'Sumá lo primero que se te ocurra.' : ''}
+        {items.length === 0 ? list.is_default ? 'Anotá lo que quieras cuando se te ocurra. Tus amigos la ven todo el año.' : 'Sumá lo primero que se te ocurra.' : ''}
       </p>
 
       {merged && <p role="status" className="notice mb-6">Listo, ya están todos los regalos acá.</p>}
@@ -109,11 +106,11 @@ export default function ListEditor({ list, items: serverItems, claims, paper: sa
             <li key={item.id}>
               <button type="button" className="line" onClick={() => openGift(item.id)}>
                 <span className="thumb">
-                  {claims[item.id] ? <Wrapped paper={paper} /> : item.image_url ? <GiftPhoto src={secureUrl(item.image_url)} name="" /> : <NoPhoto />}
+                  {item.image_url ? <GiftPhoto src={secureUrl(item.image_url)} name="" /> : <NoPhoto />}
                 </span>
                 <span className="grow">
                   {item.title}
-                  <span className="muted">{claims[item.id] ? `Lo regala ${claims[item.id]}` : <GiftNote item={item} currency={list.currency} />}</span>
+                  <span className="muted"><GiftNote item={item} currency={list.currency} /></span>
                 </span>
               </button>
             </li>
@@ -131,7 +128,7 @@ export default function ListEditor({ list, items: serverItems, claims, paper: sa
       {sheet === 'settings' && <SettingsSheet list={list} onSaved={() => { setSheet(null); settle() }} onClose={() => setSheet(null)} />}
       {sheet === 'share' && <ShareSheet list={list} url={shareUrl} path={publicPath} onSaved={settle} onClose={() => setSheet(null)} />}
       {draft && (
-        <GiftForm listId={list.id} currency={list.currency} paper={paper} draft={draft}
+        <GiftForm listId={list.id} currency={list.currency} draft={draft}
           onSaved={() => { setDraft(null); settle() }} onClose={() => setDraft(null)} />
       )}
       {editing && (
@@ -139,20 +136,12 @@ export default function ListEditor({ list, items: serverItems, claims, paper: sa
           key={editing.id}
           listId={list.id}
           currency={list.currency}
-          paper={paper}
           item={editing}
-          claimer={claims[editing.id] ?? null}
-          isSurprise={list.is_surprise}
           busy={busy}
           actionError={actionError}
           canMove={{ up: canSwap(editing, items[index - 1]), down: canSwap(editing, items[index + 1]) }}
           onMove={direction => run({ type: 'move', id: editing.id, direction }, () => moveItem(editing.id, list.id, direction))}
           onDelete={() => { setEditingId(null); run({ type: 'delete', id: editing.id }, () => deleteItem(editing.id, list.id)) }}
-          onRelease={() => startTransition(async () => {
-            const res = await releaseClaim(editing.id, list.id).catch(() => ({ error: NO_CONNECTION }))
-            setActionError(res.error ?? null)
-            settle()
-          })}
           onSaved={() => { setEditingId(null); settle() }}
           onClose={() => setEditingId(null)}
         />

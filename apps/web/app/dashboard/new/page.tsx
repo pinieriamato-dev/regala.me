@@ -75,7 +75,7 @@ export default function NewListPage() {
           </div>
 
           <details className="more">
-            <summary>Quién la ve, sorpresa y moneda</summary>
+            <summary>Quién la ve y moneda</summary>
             <div className="stack pt-3">
               <div><PrivacyFields /></div>
               <Field label="Moneda">

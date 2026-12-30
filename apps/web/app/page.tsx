@@ -12,7 +12,7 @@ const FAQS = [
   { q: '¿Quien me regala tiene que crear una cuenta?', a: 'No. Abre el link, elige un regalo y pone su nombre. Tampoco tiene que instalar nada.' },
   { q: '¿Tiene que ser para un cumple?', a: 'No. Tenés una lista tuya para todo el año y vas anotando lo que querés. Si un cumple o un casamiento necesita la suya, la hacés aparte.' },
   { q: '¿Puedo pedir algo que no esté en una tienda?', a: 'Sí. Escribís “una torta de chocolate” o “una planta para el balcón” y listo. La foto, el precio y el link son opcionales.' },
-  { q: '¿Puedo no enterarme de qué me van a regalar?', a: 'Sí. Si la lista es sorpresa, no te mostramos qué regalos eligieron ni quién. Tus invitados sí lo ven, para no repetir.' },
+  { q: '¿Puedo no enterarme de qué me van a regalar?', a: 'Sí, siempre es así. No te mostramos qué regalos eligieron ni quién. Tus invitados ven cuáles ya están envueltos, para no repetir.' },
   { q: '¿Quién puede ver mi lista?', a: 'Vos elegís: cualquiera, solo quien tenga el link, tus amigos en regala.me o nadie más que vos.' },
   { q: '¿Sirve para un amigo invisible?', a: 'Sí. Invitás con un link, cada uno hace su lista y sorteás. Cada persona ve solo a quién le toca regalarle.' },
   { q: '¿Cuánto cuesta?', a: 'Hoy es gratis.' },
@@ -74,13 +74,12 @@ export default async function HomePage({ searchParams }: HomeProps) {
 
         <section className="feature is-flipped">
           <div>
-            <h2 className="t-title">Lo caro, entre varios</h2>
-            <p className="t-lead mt-4">Cada uno anota cuánto pone y se ve cuánto falta. La plata la juntan ustedes, por acá no pasa.</p>
+            <h2 className="t-title">Lo caro, a medias</h2>
+            <p className="t-lead mt-4">Si un regalo es mucho para uno, avisás que buscás con quién. El que se suma ve tu WhatsApp y se arreglan.</p>
           </div>
           <div>
             <div className="tile-photo" style={{ aspectRatio: '3 / 2' }}><GiftPhoto src="/ejemplo/camara.jpg" name="Cámara instantánea" /></div>
-            <div className="mt-4 h-6 overflow-hidden rounded-lg bg-tint"><div className="paper is-small p-rayas h-full" style={{ width: '65%' }} /></div>
-            <p className="mt-2">Cámara instantánea. Faltan $65.000.</p>
+            <p className="mt-3">Cámara instantánea<br /><span className="muted">$185.000. Buscan con quién compartirlo</span></p>
           </div>
         </section>
 

@@ -25,7 +25,7 @@ const getListData = cache(async (username: string, slug: string) => {
     .in('privacy_level', ['public', 'link_only', 'friends'])
     .single()
 
-  return list ? { list, gifts: await getGifts(supabase, list) } : null
+  return list ? { list, gifts: await getGifts(supabase, list.id) } : null
 })
 
 export async function generateMetadata({ params }: Props) {
@@ -37,7 +37,7 @@ export async function generateMetadata({ params }: Props) {
   const { list, gifts } = data
   const named = publicTitle(list.title, list.profiles.display_name)
   const heading = named.showsOwner || !list.profiles.display_name ? named.title : `${named.title}, de ${list.profiles.display_name}`
-  const description = `${heading}: ${giftsSummary(gifts, list.is_surprise)}`
+  const description = `${heading}: ${giftsSummary(gifts)}`
 
   return {
     title: `${heading} | regala.me`,
@@ -83,7 +83,7 @@ export default async function GifterPage({ params }: Props) {
       <main id="main" className="page" style={{ paddingTop: 24 }}>
         {isOwner && (
           <p className="notice mb-6">
-            Así ven tu lista. <Link href={editPath} className="link">Volver a editarla</Link>
+            Así ven tu lista. Qué te regalan no te lo mostramos. <Link href={editPath} className="link">Volver a editarla</Link>
           </p>
         )}
         <h1 className="t-title">{title}</h1>

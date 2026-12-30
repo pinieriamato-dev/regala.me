@@ -22,20 +22,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const main = data?.find(l => l.is_default)
   const others = (data ?? []).filter(l => !l.is_default)
 
-  // Surprise lists never query claims, so the owner can't learn what was claimed from the payload either.
-  const itemIds = others.filter(l => !l.is_surprise).flatMap(l => (l.items ?? []).map((i: { id: string }) => i.id))
-  const { data: claims } = itemIds.length
-    ? await supabase.from('claims').select('item_id, is_group_gift').in('item_id', itemIds)
-    : { data: [] }
-  // Shared-gift pledges don't mark an item as claimed.
-  const taken = new Set((claims ?? []).filter(c => !c.is_group_gift).map(c => c.item_id))
-
   const note = (list: (typeof others)[number]) => {
     const items = (list.items ?? []) as { id: string }[]
-    const wrapped = items.filter(i => taken.has(i.id)).length
     return [
       occasionDay(list),
-      items.length === 0 ? 'Todavía vacía' : `${items.length} ${items.length === 1 ? 'regalo' : 'regalos'}${wrapped ? `, ${wrapped} ya ${wrapped === 1 ? 'elegido' : 'elegidos'}` : ''}`,
+      items.length === 0 ? 'Todavía vacía' : `${items.length} ${items.length === 1 ? 'regalo' : 'regalos'}`,
     ].filter(Boolean).join('. ')
   }
 

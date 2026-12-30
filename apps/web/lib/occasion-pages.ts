@@ -34,8 +34,8 @@ export const OCCASION_PAGES = {
     intro: 'Lo que falta para la casa, en un solo link. Dos invitados no van a comprar la misma sartén.',
     tips: [
       'Ponela en la invitación. Podés seguir sumando cosas después.',
-      'Los regalos caros los pueden pagar entre varios.',
-      'Ves quién te regala cada cosa. O activás la sorpresa y no te mostramos nada.',
+      'Quien no llegue a un regalo caro puede buscar con quién compartirlo.',
+      'Lo que ya eligieron no te lo mostramos, así es sorpresa.',
     ],
   },
   quinceanera: {
@@ -46,7 +46,7 @@ export const OCCASION_PAGES = {
     tips: [
       'Sumá cosas de distintos precios, para la tía y para las amigas del cole.',
       'Aclarar el talle o el color ayuda.',
-      'Si no querés enterarte antes, activá la sorpresa y no te mostramos qué eligieron.',
+      'No te mostramos qué eligieron, así te enterás en la fiesta.',
     ],
   },
   graduation: {

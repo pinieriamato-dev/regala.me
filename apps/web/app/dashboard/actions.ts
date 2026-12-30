@@ -18,7 +18,6 @@ const createWishlistSchema = z.object({
   occasion:      z.string().max(50).optional().transform(v => v || null),
   occasion_date: z.string().max(20).optional().transform(v => v || null),
   currency:      z.enum(['ARS','BRL','MXN','CLP','COP','UYU','PEN','USD']).default('ARS'),
-  is_surprise:   z.boolean().default(false),
   privacy_level: z.enum(['public','link_only','private','friends']).default('public'),
   paper:         z.enum(PAPER_IDS).optional(),
 })
@@ -26,7 +25,6 @@ const createWishlistSchema = z.object({
 const updateWishlistSchema = z.object({
   title:         z.string().trim().min(1, 'Ponele un nombre a la lista.').max(120, 'El nombre es muy largo.'),
   occasion_date: z.string().max(20).transform(v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)),
-  is_surprise:   z.boolean(),
   privacy_level: z.enum(['public', 'link_only', 'private', 'friends']),
 })
 
@@ -82,14 +80,13 @@ export async function createWishlist(_prevState: CreateWishlistResult, formData:
     occasion:      formData.get('occasion') ?? undefined,
     occasion_date: formData.get('occasion_date') ?? undefined,
     currency:      formData.get('currency') ?? undefined,
-    is_surprise:   formData.get('is_surprise') === 'on',
     privacy_level: formData.get('privacy_level') ?? undefined,
     paper:         formData.get('paper') ?? undefined,
   })
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Datos inválidos.' }
 
-  const { title, occasion, occasion_date, currency, is_surprise, privacy_level, paper } = parsed.data
-  const row = { owner_id: user.id, title, slug: createSlug(title), occasion, occasion_date, currency, is_surprise, privacy_level }
+  const { title, occasion, occasion_date, currency, privacy_level, paper } = parsed.data
+  const row = { owner_id: user.id, title, slug: createSlug(title), occasion, occasion_date, currency, privacy_level }
 
   let { data: list, error } = await supabase.from('wishlists').insert({ ...row, paper }).select('id').single()
   if (error?.code === MISSING_COLUMN) {
@@ -98,7 +95,7 @@ export async function createWishlist(_prevState: CreateWishlistResult, formData:
 
   if (error || !list) return { error: 'No se pudo crear la lista. Probá de nuevo.' }
 
-  trackEvent('list_created', user.id, { occasion, currency, is_surprise, privacy_level })
+  trackEvent('list_created', user.id, { occasion, currency, privacy_level })
   revalidatePath('/dashboard')
   return { redirectTo: `/dashboard/${list.id}` }
 }
@@ -188,7 +185,7 @@ export async function updateProfile(_prevState: ProfileState, formData: FormData
   return { notice }
 }
 
-// Name, date, who can see it and surprise mode: everything in the list's settings.
+// Name, date and who can see it: everything in the list's settings.
 export async function updateWishlist(listId: string, formData: FormData): Promise<{ error?: string }> {
   const supabase = await createServerSupabase()
   const { data: { user } } = await supabase.auth.getUser()
@@ -197,7 +194,6 @@ export async function updateWishlist(listId: string, formData: FormData): Promis
   const parsed = updateWishlistSchema.safeParse({
     title:         formData.get('title') ?? '',
     occasion_date: formData.get('occasion_date') ?? '',
-    is_surprise:   formData.get('is_surprise') === 'on',
     privacy_level: formData.get('privacy_level'),
   })
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Revisá los datos.' }
@@ -422,21 +418,4 @@ export async function moveItem(itemId: string, listId: string, direction: 'up' |
   )
 
   revalidateList(listId)
-}
-
-export async function releaseClaim(itemId: string, listId: string): Promise<{ error?: string }> {
-  const supabase = await createServerSupabase()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth')
-
-  const { data: ownedList } = await supabase
-    .from('wishlists').select('id').eq('id', listId).eq('owner_id', user.id).single()
-  if (!ownedList) return { error: 'No se pudo desenvolver.' }
-
-  // SECURITY DEFINER function that checks ownership (docs/sql/2026-10-19-claim-release.sql).
-  const { data: released, error } = await supabase.rpc('release_claim_as_owner', { p_item_id: itemId })
-  if (error || !released) return { error: 'No se pudo desenvolver. Probá de nuevo.' }
-
-  revalidateList(listId)
-  return {}
 }

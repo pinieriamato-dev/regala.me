@@ -42,7 +42,7 @@ const getPerson = cache(async (username: string) => {
   return {
     profile,
     main,
-    gifts: main ? await getGifts(supabase, main) : null,
+    gifts: main ? await getGifts(supabase, main.id) : null,
     others: lists.filter(l => !l.is_default),
   }
 })
@@ -54,7 +54,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = person.profile.display_name ?? username
   const title = `La lista de ${name} | regala.me`
   const description = person.main && person.gifts
-    ? `La lista de ${name}: ${giftsSummary(person.gifts, person.main.is_surprise)}`
+    ? `La lista de ${name}: ${giftsSummary(person.gifts)}`
     : `Mirá qué quiere ${name} en regala.me.`
   return {
     title,
@@ -86,7 +86,7 @@ export default async function PersonPage({ params }: Props) {
       <main id="main" className="page" style={{ paddingTop: 24 }}>
         {isOwner && (
           <p className="notice mb-6">
-            Así te ven los demás. <Link href="/dashboard" className="link">Volver a mi lista</Link>
+            Así te ven los demás. Qué te regalan no te lo mostramos. <Link href="/dashboard" className="link">Volver a mi lista</Link>
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-5">

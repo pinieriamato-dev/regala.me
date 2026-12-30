@@ -25,10 +25,9 @@ export default function ExamplePage() {
           currency="ARS"
           paper="flores"
           ownerName="Ana"
-          surprise={false}
           ownerView={false}
-          raised={{}}
-          sharesOpen
+          groups={{ camara: 1 }}
+          canShare
         />
       </main>
     </>

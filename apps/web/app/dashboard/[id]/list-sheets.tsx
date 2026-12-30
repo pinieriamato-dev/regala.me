@@ -16,7 +16,6 @@ export type ListInfo = {
   id: string
   title: string
   occasion_date: string | null
-  is_surprise: boolean
   privacy: Privacy
   is_default: boolean
 }
@@ -49,7 +48,7 @@ export function SettingsSheet({ list, onSaved, onClose }: { list: ListInfo; onSa
             <input name="occasion_date" type="date" className="input" defaultValue={list.occasion_date?.slice(0, 10) ?? ''} />
           </Field>
         )}
-        <div><PrivacyFields privacy={list.privacy} surprise={list.is_surprise} /></div>
+        <div><PrivacyFields privacy={list.privacy} /></div>
         {error && <p role="alert" className="error" style={{ margin: 0 }}>{error}</p>}
         <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Guardando…' : 'Guardar'}</button>
       </form>

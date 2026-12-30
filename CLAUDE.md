@@ -59,7 +59,7 @@ wishlists (
   occasion TEXT nullable,         -- 'birthday'|'baby_shower'|'wedding'|'quinceañera'|'graduation'|'other'
   occasion_date DATE nullable,
   recipient_name TEXT nullable,
-  is_surprise BOOL default false,
+  is_surprise BOOL default false, -- unused: every list hides from its owner what was taken
   currency TEXT default 'ARS',    -- ARS|BRL|MXN|CLP|COP|UYU|PEN|USD
   privacy_level TEXT default 'public',  -- 'public'|'link_only'|'private' (is_public column was dropped)
   paper TEXT nullable,            -- wrapping paper id (PAPERS in shared); null = follows the occasion
@@ -78,14 +78,16 @@ items (
 claims (
   id PK, item_id → items.id,
   claimer_name TEXT NOT NULL,     -- no account required
-  claimer_phone TEXT nullable,
-  is_group_gift BOOL,
-  contribution_amount NUMERIC nullable,
+  claimer_phone TEXT nullable,    -- WhatsApp digits of people sharing a gift
+  is_group_gift BOOL,             -- one row per person sharing it
+  group_closed BOOL,              -- "Ya estamos todos": the gift counts as taken
+  contribution_amount NUMERIC nullable, -- unused since shared gifts stopped tracking amounts
   release_token_hash TEXT nullable, -- sha256 of the gifter's undo token (docs/sql/2026-10-19-claim-release.sql)
   created_at TIMESTAMPTZ
 )
--- RPCs (SECURITY DEFINER): release_claim(p_item_id, p_token) for gifter undo,
--- release_claim_as_owner(p_item_id) for the owner's "LIBERAR". Applied 2026-10-19.
+-- Nobody can SELECT claims (20261231120000_hidden_claims_shared_gifts.sql). Reads go through SECURITY DEFINER RPCs:
+-- gift_states(ids) taken + how many share it, empty for the owner; gift_group(id, token) names and phones for members;
+-- set_gift_group_closed, release_claim(id, token). The check_claim trigger holds the rules for every insert.
 ```
 
 ### RLS policies (important — not verified against the live DB)
@@ -93,8 +95,8 @@ The descriptions below are from initial setup. The code expects more than they s
 production, so the live policies are probably broader. Verify with SQL before relying on either.
 - `wishlists`: Owners can CRUD their own. The gifter page reads lists with `privacy_level in ('public','link_only')` anonymously; `private` lists 404 (verified E2E).
 - `items`: Owners can CRUD via their wishlist. Anyone can SELECT items of a visible list.
-- `claims`: Anyone can INSERT (no auth required — gifters just enter their name). The gifter page also
-  reads `claims.item_id` anonymously to show claimed state. A second claim on the same item is rejected
+- `claims`: Anyone can INSERT (no auth required — gifters just enter their name). Nobody reads rows, except `anon`
+  the `id` and `item_id` that Realtime needs. A second claim on the same item is rejected
   ("¡Ya alguien lo reclamó!", verified E2E).
 
 ### Profiles trigger
@@ -135,7 +137,7 @@ ML_CLIENT_SECRET=<optional — see above>
 HCAPTCHA_SITE_KEY=<optional — gates signup/signin/reset forms; captcha is skipped entirely if unset>
 POSTHOG_KEY=<optional — server-side product analytics (lib/analytics.ts); events are skipped if unset>
 POSTHOG_HOST=<optional — defaults to https://us.i.posthog.com; use the EU host for an EU project>
-SUPABASE_SERVICE_ROLE_KEY=<optional — server-only; owner email on claim needs it>
+SUPABASE_SERVICE_ROLE_KEY=<optional — server-only; live prices need it>
 ```
 
 ### Mobile — `apps/mobile/.env`
@@ -221,12 +223,11 @@ into a message. Those actions have `(prevState, formData)` signatures. Outside a
 - `deleteWishlist(id)` → delete + redirect to `/dashboard`
 - `addItem(listId, formData)` / `editItem(itemId, listId, formData)` / `deleteItem(itemId, listId)`
 - `updateProfile(prevState, formData)` → display_name/bio/birthday/avatar_url
-- `updateWishlist(listId, formData)` → name, date, privacy and surprise together ("Ajustes")
+- `updateWishlist(listId, formData)` → name, date and privacy together ("Ajustes")
 - Friends live in `app/dashboard/amigos/actions.ts`: `searchPeople`, `sendFriendRequest`, `acceptFriendRequest`, `removeFriendship`
 - `updatePrivacy(listId, privacyLevel)`, `updatePaper(listId, paper)`
 - `mergeWishlists(sourceId, targetId)` → moves all items in one UPDATE, renumbers them after the target's,
   deletes the source only once it's verified empty, then redirects to `/dashboard/{target}?merged=1`.
-- `releaseClaim(itemId, listId)` → owner undo via the `release_claim_as_owner` RPC.
 
 `addItem`/`editItem` normalize LATAM-formatted price strings (e.g. `"66.500"` vs `"66,5"` vs
 `"1.234,56"`) via locale-aware separator detection before parsing — see `addItemSchema` in
@@ -313,13 +314,16 @@ URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}
 
 - **Server component**, `revalidate = 0` (always fresh)
 - Shows lists with `privacy_level` `public` or `link_only`, and `friends` to accepted friends; `private` shows the not-found page
-- Claims go through the `claimItem` server action (`app/[username]/[slug]/actions.ts`), from the gift's sheet (`gift-sheet.tsx`): name → "Lo regalo yo", or a part of an expensive gift
+- Claims go through the `claimItem` server action (`app/[username]/[slug]/actions.ts`), from the gift's sheet (`gift-sheet.tsx`): name → "Lo regalo yo", or "busco con quién" to share it
 - `/ejemplo` is the same page with sample gifts (`lib/example.ts`) and nothing sent to the server
 - OG image: `opengraph-image.tsx` (Satori — every `<div>` with more than one child needs `display: flex`, or it 500s)
-- Surprise mode is enforced server-side: for `is_surprise` lists the dashboard and the owner's gifter view never
-  query claims (no names, counts or claimed state in the payload), and the OG description omits the available count
+- **The owner never finds out what they're getting**: not in the dashboard, their own gifter view, link previews, emails,
+  error messages or the API. Don't add anything for the owner that depends on `claims`. Signed out, they are one more
+  visitor and see what's wrapped, never who
+- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Buscan con quién compartirlo", others join.
+  Names and WhatsApp numbers are only for members, who prove it with their undo token. `?regalo=<itemId>` opens a gift
 - `claimItem` validates names (2–60 chars, a letter, no links/markup) and rate-limits: per IP in memory
-  (best-effort), per list via a DB count (10/min). Gifters get an undo token in localStorage (`regalame:claim:<itemId>`)
+  (best-effort), per list in the `check_claim` trigger (10/min). Gifters get an undo token in localStorage (`regalame:claim:<itemId>`)
 - `link_only` lists: `noindex`, excluded from sitemap/profile; `createSlug` uses a random suffix
 - No auth required for gifters — just `claimer_name` is collected
 - Footer on every public view: "¿Se viene el tuyo? Hacé tu lista en regala.me"

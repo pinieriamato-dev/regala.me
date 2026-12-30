@@ -6,7 +6,8 @@ import Sheet from '@/components/Sheet'
 import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
 import { Field } from '@/components/Field'
-import { claimItem, pledgeToGift } from './actions'
+import { claimItem, joinGift } from './actions'
+import GiftGroup from './gift-group'
 import { useFormAction } from '@/lib/use-form-action'
 
 export type GiftState = 'free' | 'taken' | 'mine'
@@ -19,24 +20,27 @@ type Props = {
   paper: PaperId
   currency: string
   ownerName: string
-  surprise: boolean
   // The owner opened their own list: they look, they don't choose.
   ownerView: boolean
-  raised: number
-  sharesOpen: boolean
-  hasPledged: boolean
-  canUndo: boolean
+  // How many are sharing it and looking for someone else. 0 when nobody is, or once the group is complete.
+  people: number
+  canShare: boolean
+  // This browser's proof that it chose the gift, alone or in a group.
+  token: string | null
   undoPending: boolean
   undoError: string | null
   // Example list: nothing is sent to the server.
   demo: boolean
   onClaimed: (token: string | null) => void
-  onPledged: (token: string | null, amount?: number) => void
+  onJoined: (token: string) => void
+  onClosed: (closed: boolean, people: number) => void
+  onForget: () => void
   onUndo: () => void
   onClose: () => void
 }
 
 const NAME_KEY = 'regalame:name'
+const PHONE_KEY = 'regalame:phone'
 
 export function storeName(url: string | null): string | null {
   if (!url || !/^https?:\/\//i.test(url)) return null
@@ -45,14 +49,12 @@ export function storeName(url: string | null): string | null {
 }
 
 export default function GiftSheet(props: Props) {
-  const { item, state, fresh, paper, currency, ownerName, surprise, ownerView, raised, sharesOpen, hasPledged, canUndo, undoPending, undoError, onUndo, onClose } = props
-  const [splitting, setSplitting] = useState(false)
+  const { item, state, fresh, paper, currency, ownerName, ownerView, people, canShare, token, undoPending, undoError, onUndo, onClose } = props
+  const [sharing, setSharing] = useState(false)
+  // Members of a complete group, told apart from someone who took it alone.
+  const [grouped, setGrouped] = useState(false)
   const price = currentPrice(item)
   const store = storeName(item.url)
-  const remaining = price ? Math.max(0, Math.ceil(price - raised)) : 0
-  const canSplit = sharesOpen && remaining > 0
-  // Once someone put in a part, the gift can only be completed with more parts.
-  const shared = raised > 0
 
   // Without a photo the title already says it all.
   const hasPhoto = state !== 'free' || !!item.image_url
@@ -63,7 +65,7 @@ export default function GiftSheet(props: Props) {
         {hasPhoto && <div className="sheet-photo">
           {state === 'free'
             ? <GiftPhoto src={item.image_url} name={item.title} eager />
-            : <Wrapped paper={paper} small={false} fresh={fresh} tag={state === 'mine' ? 'Lo regalás vos' : 'Ya lo regalan'} />}
+            : <Wrapped paper={paper} small={false} fresh={fresh} tag={state === 'mine' ? (grouped ? 'Lo regalan ustedes' : 'Lo regalás vos') : 'Ya lo regalan'} />}
         </div>}
         <div className="sheet-body">
           <h2 className={hasPhoto ? 't-sub' : 't-sub pr-12'}>{item.title}</h2>
@@ -80,35 +82,27 @@ export default function GiftSheet(props: Props) {
               {item.description && <p className="mt-3">{item.description}</p>}
 
               {ownerView ? (
-                <p className="notice mt-5">Es tu lista. Acá quien te regala ve el botón para elegirlo.</p>
+                <p className="notice mt-5">Es tu lista. Acá quien te regala ve el botón para elegirlo, y vos no te enterás.</p>
               ) : (
                 <div className="mt-5">
-                  {shared && price && (
-                    <div className="mb-5">
-                      <div role="progressbar" aria-label="Lo que ya juntaron" aria-valuemin={0} aria-valuemax={price} aria-valuenow={Math.min(raised, price)}
-                        aria-valuetext={`$${formatPrice(raised, currency)} de $${formatPrice(price, currency)}`}
-                        className="h-6 overflow-hidden rounded-lg bg-tint">
-                        <div className={`paper is-small p-${paper} h-full`} style={{ width: `${Math.min(100, (raised / price) * 100)}%` }} />
-                      </div>
-                      <p className="mt-2">Va entre varios. {remaining > 0 ? `Faltan $${formatPrice(remaining, currency)}.` : 'Ya juntaron todo.'}</p>
-                    </div>
-                  )}
-                  {hasPledged ? (
+                  {people > 0 && token ? (
+                    <GiftGroup {...props} token={token} price={price} closed={false} />
+                  ) : people > 0 ? (
                     <>
-                      <p>Tu parte está anotada. Arreglen entre ustedes cómo juntar la plata.</p>
-                      {canUndo && <button type="button" className="text-btn mt-2" disabled={undoPending} onClick={onUndo}>{undoPending ? 'Sacando…' : 'Sacar mi parte'}</button>}
+                      <p className="mb-5">
+                        {people === 1 ? 'Alguien lo quiere regalar y busca con quién compartirlo.' : `Ya son ${people} y buscan a alguien más.`}
+                        {price && ` Entre ${people + 1} son $${formatPrice(Math.ceil(price / (people + 1)), currency)} cada uno.`}
+                      </p>
+                      <JoinForm {...props} button="Sumarme" />
                     </>
-                  ) : shared || splitting ? (
-                    canSplit && (
-                      <PledgeForm {...props} remaining={remaining}
-                        onPledged={(token, amount) => { setSplitting(false); props.onPledged(token, amount) }} />
-                    )
+                  ) : sharing ? (
+                    <JoinForm {...props} button="Buscar con quién" />
                   ) : (
                     <ClaimForm {...props} />
                   )}
-                  {!shared && canSplit && (
-                    <button type="button" className="text-btn mt-1 w-full" onClick={() => setSplitting(s => !s)}>
-                      {splitting ? 'Prefiero regalarlo yo' : 'Regalarlo entre varios'}
+                  {people === 0 && canShare && (
+                    <button type="button" className="text-btn mt-1 w-full" onClick={() => setSharing(s => !s)}>
+                      {sharing ? 'Prefiero regalarlo yo' : 'Es mucho para mí, busco con quién'}
                     </button>
                   )}
                 </div>
@@ -120,11 +114,10 @@ export default function GiftSheet(props: Props) {
 
           {state === 'mine' && (
             <div role="status">
-              <p className="mt-2 mb-5 muted">
-                Queda envuelto para el resto. {surprise ? `${ownerName} no se entera.` : `${ownerName} ve tu nombre en su lista.`}
-              </p>
+              <p className="mt-2 mb-5 muted">Queda envuelto para el resto. {ownerName} no se entera.</p>
               {store && <a href={item.url!} target="_blank" rel="noopener noreferrer" className="btn is-wide">Comprarlo en {store}</a>}
-              {canUndo && (
+              {token && canShare && <GiftGroup {...props} token={token} price={price} closed onLoaded={setGrouped} />}
+              {token && !grouped && (
                 <button type="button" className="text-btn mt-1 w-full" disabled={undoPending} onClick={onUndo}>
                   {undoPending ? 'Desenvolviendo…' : 'Desenvolver, no puedo'}
                 </button>
@@ -178,29 +171,34 @@ function ClaimForm({ item, demo, onClaimed }: Props) {
   )
 }
 
-function PledgeForm({ item, demo, currency, remaining, onPledged }: Props & { remaining: number }) {
+// Starts a shared gift or joins one. The WhatsApp is how they find each other: there are no accounts or messages here.
+function JoinForm({ item, demo, button, onJoined }: Props & { button: string }) {
   const { name, setName, remember } = useGifterName()
-  const { state, form, pending } = useFormAction(pledgeToGift)
+  const [phone, setPhone] = useState('')
+  const { state, form, pending } = useFormAction(joinGift)
+  const phoneError = state?.error?.includes('número')
 
   useEffect(() => {
-    if (!state?.success) return
+    try { setPhone(localStorage.getItem(PHONE_KEY) ?? '') } catch {}
+  }, [])
+
+  useEffect(() => {
+    if (!state?.success || !state.releaseToken) return
     remember()
-    onPledged(state.releaseToken ?? null)
+    try { localStorage.setItem(PHONE_KEY, phone.trim()) } catch {}
+    onJoined(state.releaseToken)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
 
   return (
-    <form className="grid gap-4" {...form} onSubmit={demo ? (e) => {
-        e.preventDefault()
-        const amount = Number(String(new FormData(e.currentTarget).get('amount')).replace(/\D/g, ''))
-        if (amount > 0) onPledged('demo', Math.min(amount, remaining))
-      } : form.onSubmit}>
+    <form className="grid gap-4" {...form} onSubmit={demo ? (e) => { e.preventDefault(); onJoined('demo') } : form.onSubmit}>
       <input type="hidden" name="item_id" value={item.id} />
-      <NameField name={name} setName={setName} />
-      <Field label="Cuánto ponés" error={state?.error} hint={`Hasta $${formatPrice(remaining, currency)}. La plata la juntan entre ustedes, acá solo queda anotado.`}>
-        <input className="input" name="amount" required inputMode="numeric" enterKeyHint="send" autoComplete="off" />
+      <NameField name={name} setName={setName} error={phoneError ? null : state?.error} />
+      <Field label="Tu WhatsApp" error={phoneError ? state?.error : null} hint="Lo ve solo quien se suma a este regalo, para arreglar entre ustedes.">
+        <input className="input" name="phone" type="tel" required maxLength={30} autoComplete="tel" enterKeyHint="send"
+          value={phone} onChange={e => setPhone(e.target.value)} />
       </Field>
-      <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Anotando…' : 'Sumar mi parte'}</button>
+      <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Anotando…' : button}</button>
     </form>
   )
 }

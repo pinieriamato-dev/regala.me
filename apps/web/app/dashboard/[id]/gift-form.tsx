@@ -5,10 +5,8 @@ import { formatPrice, isFavourite, type Item } from 'shared'
 import { addItem, editItem } from '@/app/dashboard/actions'
 import Sheet from '@/components/Sheet'
 import GiftPhoto from '@/components/GiftPhoto'
-import Wrapped from '@/components/Wrapped'
 import ConfirmButton from '@/components/ConfirmButton'
 import { Field } from '@/components/Field'
-import type { PaperId } from 'shared'
 import { NO_CONNECTION } from '@/lib/use-form-action'
 
 export type Draft = Partial<Pick<Item, 'title' | 'description' | 'price' | 'url' | 'image_url'>> & {
@@ -19,18 +17,14 @@ export type Draft = Partial<Pick<Item, 'title' | 'description' | 'price' | 'url'
 type Props = {
   listId: string
   currency: string
-  paper: PaperId
   // Editing a gift from the list, or a new one read from a link.
   item?: Item
   draft?: Draft
-  claimer?: string | null
-  isSurprise?: boolean
   busy?: boolean
   actionError?: string | null
   canMove?: { up: boolean; down: boolean }
   onMove?: (direction: 'up' | 'down') => void
   onDelete?: () => void
-  onRelease?: () => void
   onSaved: () => void
   onClose: () => void
 }
@@ -38,7 +32,7 @@ type Props = {
 // Typed back in es-AR, so the server parses it unchanged (12345.5 → "12345,5").
 const priceText = (price: number | null | undefined) => (price ? String(price).replace('.', ',') : '')
 
-export default function GiftForm({ listId, currency, paper, item, draft, claimer, isSurprise, busy, actionError, canMove, onMove, onDelete, onRelease, onSaved, onClose }: Props) {
+export default function GiftForm({ listId, currency, item, draft, busy, actionError, canMove, onMove, onDelete, onSaved, onClose }: Props) {
   const initial = item ?? draft ?? {}
   const [title, setTitle] = useState(initial.title ?? '')
   const [image, setImage] = useState(initial.image_url ?? '')
@@ -85,20 +79,18 @@ export default function GiftForm({ listId, currency, paper, item, draft, claimer
   }
 
   return (
-    <Sheet label={item ? item.title : 'Regalo nuevo'} onClose={onClose} photo={!!(claimer || image)}>
+    <Sheet label={item ? item.title : 'Regalo nuevo'} onClose={onClose} photo={!!image}>
       <div className="sheet-split">
         <div>
-          {(claimer || image) && <div className="sheet-photo" style={{ marginBottom: 0 }}>
-            {claimer
-              ? <Wrapped paper={paper} small={false} tag={`Lo regala ${claimer}`} />
-              : <GiftPhoto src={image} name={title || 'Tu regalo'} eager />}
+          {image && <div className="sheet-photo" style={{ marginBottom: 0 }}>
+            <GiftPhoto src={image} name={title || 'Tu regalo'} eager />
           </div>}
-          {!claimer && !image && (
+          {!image && (
             <button type="button" className="photo-add" disabled={uploading} onClick={() => fileRef.current?.click()}>
               {uploading ? 'Subiendo…' : 'Subir una foto'}
             </button>
           )}
-          {!claimer && image && (
+          {image && (
             <div className="row justify-center">
               <button type="button" className="text-btn" disabled={uploading} onClick={() => fileRef.current?.click()}>
                 {uploading ? 'Subiendo…' : 'Cambiar foto'}
@@ -148,15 +140,9 @@ export default function GiftForm({ listId, currency, paper, item, draft, claimer
             <div className="mt-4 flex flex-wrap items-center gap-x-5">
               {onMove && canMove?.up && <button type="button" className="text-btn" onClick={() => onMove('up')}>Subir</button>}
               {onMove && canMove?.down && <button type="button" className="text-btn" onClick={() => onMove('down')}>Bajar</button>}
-              {claimer && onRelease && (
-                <ConfirmButton label="Desenvolver" pending={busy} confirmLabel="Desenvolver" onConfirm={onRelease}
-                  question={`${claimer} ya no lo va a tener elegido y otra persona lo va a poder regalar.`} />
-              )}
               {onDelete && (
                 <ConfirmButton label="Sacar de la lista" pending={busy} confirmLabel="Sacarlo" onConfirm={onDelete}
-                  question={claimer
-                    ? `${claimer} ya lo eligió. ¿Lo sacás igual?`
-                    : isSurprise ? 'Puede que alguien ya lo haya elegido. ¿Lo sacás igual?' : '¿Lo sacás? No se puede recuperar.'} />
+                  question="Puede que alguien ya lo haya elegido. ¿Lo sacás igual?" />
               )}
             </div>
           )}
