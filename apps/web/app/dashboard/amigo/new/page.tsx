@@ -1,6 +1,5 @@
 import { createServerSupabase } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
 import NewGroupForm from './NewGroupForm'
 
 export default async function NewAmigoGroupPage() {
@@ -9,15 +8,8 @@ export default async function NewAmigoGroupPage() {
   if (!user) redirect('/auth')
 
   return (
-    <div style={{ maxWidth: 560, margin: '0 auto' }}>
-      <div style={{ marginBottom: 20 }}>
-        <Link href="/dashboard/amigo" className="rg-mono" style={{ color: 'var(--ink-muted)', textDecoration: 'none', fontSize: 10 }}>
-          ← AMIGO INVISIBLE
-        </Link>
-      </div>
-      <h1 className="rg-display" style={{ fontSize: 'clamp(2.5rem, 8vw, 4.5rem)', marginBottom: 24 }}>
-        NUEVO <span className="rg-em">GRUPO.</span>
-      </h1>
+    <div className="mx-auto" style={{ maxWidth: 460 }}>
+      <h1 className="t-title mb-7">Sorteo nuevo</h1>
       <NewGroupForm />
     </div>
   )

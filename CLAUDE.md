@@ -27,7 +27,7 @@ regala.me/                          ← monorepo root (Turborepo + pnpm)
 |---|---|---|
 | Framework | Next.js 15 App Router | Expo 52 + Expo Router v4 |
 | Language | TypeScript (strict) | TypeScript (strict) |
-| Styling | Tailwind 3 + custom CSS (`rg-*` classes) | React Native StyleSheet |
+| Styling | Tailwind 3 + custom CSS (`app/globals.css`) | React Native StyleSheet |
 | Backend | Supabase (same project both apps) | Supabase |
 | Auth storage | Cookies via `@supabase/ssr` | AsyncStorage |
 | Package manager | pnpm (workspaces) | pnpm |
@@ -62,13 +62,14 @@ wishlists (
   is_surprise BOOL default false,
   currency TEXT default 'ARS',    -- ARS|BRL|MXN|CLP|COP|UYU|PEN|USD
   privacy_level TEXT default 'public',  -- 'public'|'link_only'|'private' (is_public column was dropped)
+  paper TEXT nullable,            -- wrapping paper id (PAPERS in shared); null = follows the occasion
   created_at TIMESTAMPTZ
 )
 
 items (
   id PK, wishlist_id → wishlists.id, title, description nullable,
   price NUMERIC nullable, image_url nullable, url nullable,
-  priority INT,                   -- 1=opcional 2=me gusta 3=esencial
+  priority INT,                   -- 3="lo que más quiere", anything else is a normal gift (`isFavourite`)
   sort_order INT, created_at TIMESTAMPTZ,
   live_price NUMERIC nullable,    -- what the store charges now; `price` stays as the owner typed it
   live_price_at, live_price_checked_at TIMESTAMPTZ nullable  -- a trigger clears the three when url changes
@@ -194,7 +195,10 @@ Profile, Wishlist, Item, Claim   // full DB row types
 OCCASIONS      // [{ id, label, emoji }] — Spanish labels
 CURRENCIES     // string[] of currency codes
 occasionEmoji(id)     // → emoji string, defaults to '🎁'
-daysUntil(dateStr)    // → 'en X días' | '¡Hoy!' | null
+daysUntil(dateStr)    // → 'en X días' | '¡Hoy!' | null (occasionEmoji and daysUntil: mobile only)
+paperFor(list)        // → the list's paper, or the one of its occasion
+sortGifts(items)      // → favourites first, then sort_order. The order every screen uses
+publicTitle(title, owner) // → "Mi cumple" + Ana = "El cumple de Ana"
 createSlug(title)     // → kebab-case + base36 timestamp (unique)
 ```
 
@@ -209,16 +213,18 @@ createSlug(title)     // → kebab-case + base36 timestamp (unique)
   - All Supabase calls go through Server Actions or Server Components — no browser client exists.
 
 ### Server Actions
-All mutations go through Server Actions in `app/dashboard/actions.ts`, most wired to `useActionState`
-(so `(prevState, formData)` signatures, not plain `(formData)`):
+All mutations go through Server Actions in `app/dashboard/actions.ts`. Forms call them with `useFormAction`
+(`lib/use-form-action.ts`), not `<form action>`: it keeps what was typed after an error and turns a lost connection
+into a message. Those actions have `(prevState, formData)` signatures. Outside a form, catch and show `NO_CONNECTION`:
 - `createWishlist(prevState, formData)` → insert + returns `{ redirectTo }`
 - `deleteWishlist(id)` → delete + redirect to `/dashboard`
 - `addItem(listId, formData)` / `editItem(itemId, listId, formData)` / `deleteItem(itemId, listId)`
 - `updateProfile(prevState, formData)` → display_name/bio/birthday/avatar_url
-- `updateSurprise(listId, isSurprise)`, `updatePrivacy(listId, privacyLevel)`
+- `updateWishlist(listId, formData)` → name, date, privacy and surprise together ("Ajustes")
+- `updatePrivacy(listId, privacyLevel)`, `updatePaper(listId, paper)`
 - `mergeWishlists(sourceId, targetId)` → moves all items in one UPDATE, renumbers them after the target's,
   deletes the source only once it's verified empty, then redirects to `/dashboard/{target}?merged=1`.
-- `releaseClaim(itemId, listId)` → owner "LIBERAR" via the `release_claim_as_owner` RPC.
+- `releaseClaim(itemId, listId)` → owner undo via the `release_claim_as_owner` RPC.
 
 `addItem`/`editItem` normalize LATAM-formatted price strings (e.g. `"66.500"` vs `"66,5"` vs
 `"1.234,56"`) via locale-aware separator detection before parsing — see `addItemSchema` in
@@ -253,69 +259,28 @@ Dynamic params arrive **still percent-encoded** (`ana+x` → `"ana%2Bx"`). Any p
 
 ## 8. Design System (Web)
 
-The web app uses a **brutalist / neubrutalist** aesthetic inspired by [ugly.cash/es](https://ugly.cash/es). All custom CSS lives in `apps/web/app/globals.css`.
+**"Papel de regalo"**: a list is a wrapped gift. The wrapping paper is the only decoration; the rest is a white page,
+one font and real photos. All custom CSS lives in `apps/web/app/globals.css`, tokens at the top.
 
-### Palette
-| Token | Value | Use |
-|---|---|---|
-| `--bg` | `#F2F0E6` | Page background (warm cream) |
-| `--ink` | `#0F0F0F` | Text, borders, shadows |
-| `--paper` | `#FBF8EE` | Card/surface backgrounds |
-| `--yellow` | `#F5E13E` | Highlighted words, section bands, yellow cards |
-| `--red` | `#E63322` | Accent, priority badges, CTA |
-| `--green` | `#2EC25E` | Claimed state, success |
-
-### Typography
-| Role | Font | Class |
-|---|---|---|
-| Display / headlines | Archivo Black | `.rg-display` |
-| Body / UI | Inter | body default |
-| Labels / metadata | JetBrains Mono | `.rg-mono` |
-
-**Display rules**: ALL CAPS, `letter-spacing: -0.03em`, `line-height: 0.88`.
-**Yellow highlight** for key words: wrap in `<span className="rg-em">WORD</span>` — renders with yellow background, slight rotation, hard shadow.
-
-### Core CSS classes
-```css
-.rg-display     /* Archivo Black, uppercase, tight */
-.rg-em          /* Yellow highlight box with rotation */
-.rg-mono        /* JetBrains Mono, red color, uppercase labels */
-.rg-card        /* Paper bg, 2px ink border, 3px hard shadow */
-.rg-card-yellow /* Yellow bg card */
-.rg-card-ink    /* Dark card with light text */
-.rg-btn         /* Base button: Archivo Black, 4px radius, uppercase */
-.rg-btn-primary /* Ink bg, paper text */
-.rg-btn-yellow  /* Yellow bg, ink text */
-.rg-btn-ghost   /* Paper bg, ink border */
-.rg-input       /* Paper bg, ink border, hard focus shadow */
-.rg-sticker     /* Small badge: yellow default */
-.rg-sticker-red / -green / -ink / -paper
-.rg-divider     /* 2px ink horizontal rule */
-.rg-img-ph      /* Striped image placeholder */
-```
-
-### Hard shadows (no blur)
-All cards and buttons use **offset box-shadows without blur**:
-- Small: `3px 3px 0 0 #0F0F0F`
-- Regular: `5px 5px 0 0 #0F0F0F`
-- Hover on buttons: `transform: translate(-1px, -1px)` + larger shadow
-
-### Priority badges
-```
-priority 3 → <span class="rg-sticker rg-sticker-red">ESENCIAL</span>
-priority 2 → <span class="rg-sticker">ME GUSTA</span>
-priority 1 → <span class="rg-sticker rg-sticker-paper">OPCIONAL</span>
-```
-
-### Tailwind colors (in tailwind.config.ts)
-`bg`, `ink`, `paper`, `yellow`, `red`, `green` are registered. Use as `className="bg-yellow text-ink"` etc. But prefer inline styles for complex layouts — the design often uses inline `style={{}}` to match the prototype exactly.
+- **Paper**: 8 patterns (`PAPERS` in shared). The art is code: `lib/paper-art.ts` draws the SVG tiles, `/papel/<id>.svg`
+  serves them, and `opengraph-image` and the icons reuse them. In a page: `className="paper p-flores"`.
+- **Wrapping means taken**: `<Wrapped>` covers the photo of a gift somebody chose. Don't use it on a free gift.
+  It also stands for a whole list (`ListTile`) and for the secret Santa reveal.
+- **Type**: Gabarito for everything. Four sizes: `.t-hero` (landing only), `.t-title`, `.t-sub`, body. Sentence case.
+- **Colour**: `--ink` text and main button, `--muted` secondary text, `--tint` behind photos, `--danger` only to delete.
+  Colour comes from the paper and the photos. White tags sit on the ribbon cross.
+- **Buttons**: `.btn` (one per view), `.btn is-quiet`, `.text-btn` for the rest. Tap targets are at least 44px.
+- **Sheets**: `<Sheet>` (native `<dialog>`) for a gift, settings and sharing. `ConfirmButton` asks before deleting.
+- **Don't add**: emoji, uppercase labels, badges, counters, cards inside cards, shadows, gradients, tilted elements,
+  text that repeats what the screen already shows.
+- `experimental.viewTransition` stays off: React lost taps made while a list was saving.
 
 ---
 
 ## 9. Mobile App — Key Conventions
 
 ### Design tokens
-All colors in `apps/mobile/constants/colors.ts`. The mobile app uses a **different palette** from the web (warm coral `#E85D4A` primary, cream `#FDF6EC` background) — the mobile design predates the brutalist web redesign and has not been updated yet.
+All colors in `apps/mobile/constants/colors.ts`. The mobile app uses a **different palette** from the web (warm coral `#E85D4A` primary, cream `#FDF6EC` background) — the mobile design predates the web redesigns and has not been updated yet.
 
 ### Navigation
 - Expo Router file-based: `app/(tabs)/index.tsx` = tabs root
@@ -338,16 +303,17 @@ Mobile's `add-item.tsx` uses `Date.now()` for `sort_order`. Web's `addItem()` se
 URL: `regala.me/{username}/{slug}`
 
 - **Server component**, `revalidate = 0` (always fresh)
-- Shows lists with `privacy_level` `public` or `link_only`; `private` returns 404
-- Claims go through the `claimItem` server action (`app/[username]/[slug]/actions.ts`), triggered by `ClaimButton`
+- Shows lists with `privacy_level` `public` or `link_only`, and `friends` to accepted friends; `private` shows the not-found page
+- Claims go through the `claimItem` server action (`app/[username]/[slug]/actions.ts`), from the gift's sheet (`gift-sheet.tsx`): name → "Lo regalo yo", or a part of an expensive gift
+- `/ejemplo` is the same page with sample gifts (`lib/example.ts`) and nothing sent to the server
 - OG image: `opengraph-image.tsx` (Satori — every `<div>` with more than one child needs `display: flex`, or it 500s)
 - Surprise mode is enforced server-side: for `is_surprise` lists the dashboard and the owner's gifter view never
   query claims (no names, counts or claimed state in the payload), and the OG description omits the available count
 - `claimItem` validates names (2–60 chars, a letter, no links/markup) and rate-limits: per IP in memory
   (best-effort), per list via a DB count (10/min). Gifters get an undo token in localStorage (`regalame:claim:<itemId>`)
-- `link_only` lists: "LINK PRIVADO" label, `noindex`, excluded from sitemap/profile; `createSlug` uses a random suffix
+- `link_only` lists: `noindex`, excluded from sitemap/profile; `createSlug` uses a random suffix
 - No auth required for gifters — just `claimer_name` is collected
-- Viral footer on every public view: "¿QUERÉS HACER TU PROPIA LISTA?"
+- Footer on every public view: "¿Se viene el tuyo? Hacé tu lista en regala.me"
 
 ---
 
@@ -420,7 +386,7 @@ Don't edit it in feature PRs: every PR touching it causes merge conflicts. Updat
 
 - **LATAM focus**: Argentine Spanish, ARS as default currency, WhatsApp as share channel
 - **Zero friction for gifters**: No account required to claim — non-negotiable
-- **Brutalist design** on web (ugly.cash-inspired): hard borders, Archivo Black, yellow highlights, NO blurs, NO rounded corners beyond 4px
+- **"Papel de regalo" design** on web (chosen Dec 2026, replaced the brutalist one): see §8. No "AI slop": little text, real images, nothing decorative that means nothing
 - **Mobile first**: Most users will open shared links on mobile browsers
 - **Product URL extraction**: Big differentiator — paste a link, auto-fill the item
 - Avoid mentioning Google Sheets or WhatsApp as primary CTA (both previously removed per user feedback)

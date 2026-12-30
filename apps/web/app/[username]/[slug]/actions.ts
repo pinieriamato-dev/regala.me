@@ -81,10 +81,10 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
     .from('items')
     .select('id, title, wishlist_id, wishlists!inner(privacy_level)')
     .eq('id', parsed.data.item_id)
-    .in('wishlists.privacy_level', ['public', 'link_only'])
+    .in('wishlists.privacy_level', ['public', 'link_only', 'friends'])
     .single()
 
-  if (!item) return { error: 'No se pudo reclamar el regalo. Intentá de nuevo.' }
+  if (!item) return { error: 'No se pudo guardar. Probá de nuevo.' }
 
   const { count: recentOnList, error: countError } = await supabase
     .from('claims')
@@ -101,7 +101,7 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
     .eq('item_id', parsed.data.item_id)
     .eq('is_group_gift', true)
   if (!sharedError && (sharedCount ?? 0) > 0) {
-    return { error: 'Este regalo se está compartiendo entre varios. Sumá un aporte.' }
+    return { error: 'Este regalo va entre varios. Sumá tu parte.' }
   }
 
   // The gifter keeps the raw token (localStorage) to undo their claim; the DB only stores its hash.
@@ -123,8 +123,8 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
   }
 
   if (error) {
-    if (error.code === '23505') return { error: '¡Ya alguien lo reclamó! Elegí otro regalo.' }
-    return { error: 'No se pudo reclamar el regalo. Intentá de nuevo.' }
+    if (error.code === '23505') return { error: 'Alguien lo eligió recién. Quedan otros sin envolver.' }
+    return { error: 'No se pudo guardar. Probá de nuevo.' }
   }
 
   // Gifters are anonymous, so events group by list rather than by person.
@@ -143,7 +143,7 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
 // the gifters coordinate the money between them, so this only records who chips in how much.
 export async function pledgeToGift(_prevState: ShareState, formData: FormData): Promise<ShareState> {
   const itemId = z.string().uuid().safeParse(formData.get('item_id'))
-  if (!itemId.success) return { error: 'No se pudo aportar. Intentá de nuevo.' }
+  if (!itemId.success) return { error: 'No se pudo sumar tu parte. Probá de nuevo.' }
 
   const name = nameSchema.safeParse(formData.get('name') ?? '')
   if (!name.success) return { error: name.error.issues[0]?.message ?? 'Escribí tu nombre.' }
@@ -166,7 +166,7 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
     .from('items')
     .select('*, wishlists!inner(privacy_level, is_surprise)')
     .eq('id', itemId.data)
-    .in('wishlists.privacy_level', ['public', 'link_only'])
+    .in('wishlists.privacy_level', ['public', 'link_only', 'friends'])
     .single()
 
   // The embedded list is a single row (many-to-one), though the generated types read it as an array.
@@ -174,7 +174,7 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
   // Same amount the gifter sees on the page: today's store price when there is one.
   const price = item ? currentPrice(item) : null
   if (!item || !price || !list || list.is_surprise) {
-    return { error: 'No se pudo aportar a este regalo.' }
+    return { error: 'A este regalo no se le puede sumar una parte.' }
   }
 
   // Read every claim row and split in code: rows written before the is_group_gift default are null.
@@ -183,11 +183,11 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
     .select('is_group_gift, contribution_amount')
     .eq('item_id', item.id)
   const rows = (existing ?? []) as { is_group_gift: boolean | null; contribution_amount: number | null }[]
-  if (rows.some(r => !r.is_group_gift)) return { error: '¡Ya alguien lo reclamó entero!' }
+  if (rows.some(r => !r.is_group_gift)) return { error: 'Alguien ya lo regala entero.' }
 
   const raised = rows.reduce((sum, r) => sum + Number(r.contribution_amount ?? 0), 0)
   const remaining = Math.ceil(price - raised)
-  if (remaining <= 0) return { error: '¡Ya llegó al monto del regalo!' }
+  if (remaining <= 0) return { error: 'Ya juntaron todo para este regalo.' }
   if (amount > remaining) return { error: `Lo que falta es $${remaining.toLocaleString('es-AR')}.` }
 
   const releaseToken = randomUUID()
@@ -213,8 +213,8 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
 
   if (error) {
     // Until supabase/migrations/20261020182000_group_gift.sql runs, the item-level unique index still blocks a second row.
-    if (error.code === '23505') return { error: 'No se pudo aportar. Puede que el regalo ya esté reclamado.' }
-    return { error: 'No se pudo aportar. Intentá de nuevo.' }
+    if (error.code === '23505') return { error: 'No se pudo sumar tu parte. Puede que alguien ya lo regale entero.' }
+    return { error: 'No se pudo sumar tu parte. Probá de nuevo.' }
   }
 
   return { success: true, releaseToken: tokenSaved ? releaseToken : null }
@@ -222,7 +222,7 @@ export async function pledgeToGift(_prevState: ShareState, formData: FormData): 
 
 export async function releaseClaim(itemId: string, token: string): Promise<{ error?: string }> {
   if (!z.string().uuid().safeParse(itemId).success || !z.string().uuid().safeParse(token).success) {
-    return { error: 'No se pudo deshacer.' }
+    return { error: 'No se pudo desenvolver.' }
   }
 
   const supabase = await createServerSupabase()
@@ -232,6 +232,6 @@ export async function releaseClaim(itemId: string, token: string): Promise<{ err
     p_token: token,
   })
 
-  if (error || !released) return { error: 'No se pudo deshacer. Puede que ya se haya liberado.' }
+  if (error || !released) return { error: 'No se pudo desenvolver. Puede que ya esté libre.' }
   return {}
 }

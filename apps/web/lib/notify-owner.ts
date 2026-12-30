@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { paperFor } from 'shared'
 
 type ClaimNotice = {
   listId: string
@@ -25,7 +26,8 @@ export async function notifyOwnerOfClaim(notice: ClaimNotice): Promise<void> {
     const admin = createClient(process.env.SUPABASE_URL!, serviceKey, { auth: { persistSession: false } })
     const { data: list } = await admin
       .from('wishlists')
-      .select('title, owner_id, is_surprise')
+      // Every column: `paper` may not exist yet, and naming it would fail the whole query.
+      .select('*')
       .eq('id', notice.listId)
       .single()
     if (!list || list.is_surprise) return
@@ -45,12 +47,13 @@ export async function notifyOwnerOfClaim(notice: ClaimNotice): Promise<void> {
       body: JSON.stringify({
         from: FROM,
         to: [to],
-        subject: `${notice.claimerName} reclamó un regalo de tu lista`,
-        html: [
-          `<p>Hola! <strong>${claimer}</strong> reclamó <strong>${item}</strong> de tu lista <strong>${listTitle}</strong>.</p>`,
-          `<p>Ya no aparece disponible para otros invitados. Si te equivocaste, podés liberarlo desde la lista.</p>`,
-          `<p><a href="${link}">Ver mi lista</a></p>`,
-        ].join(''),
+        subject: `${notice.claimerName} te regala algo de tu lista`,
+        html: `<div style="max-width:480px;margin:0 auto;font-family:Arial,sans-serif;font-size:17px;line-height:1.5;color:#1B1722">
+<div style="height:72px;background:#EF4A3C url(${SITE_URL}/papel/${paperFor(list)}.svg);border-radius:14px"></div>
+<h1 style="font-size:26px;line-height:1.2;margin:24px 0 12px">${claimer} te regala ${item}</h1>
+<p style="margin:0 0 24px">Ya quedó envuelto en ${listTitle}, así nadie más lo repite.</p>
+<a href="${link}" style="display:inline-block;padding:14px 22px;border-radius:14px;background:#1B1722;color:#ffffff;text-decoration:none;font-weight:bold">Ver mi lista</a>
+</div>`,
       }),
     })
     if (!res.ok) console.error('Owner claim notice: Resend responded', res.status)

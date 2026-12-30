@@ -34,6 +34,8 @@ export interface Wishlist {
   is_premium: boolean
   cover_url: string | null
   is_default: boolean
+  // Wrapping paper id (supabase/migrations/20261230120000_wishlist_paper.sql). Absent until that migration runs.
+  paper?: string | null
   created_at: string
 }
 

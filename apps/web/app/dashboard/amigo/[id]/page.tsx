@@ -2,6 +2,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { decodeParam } from '@/lib/params'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
+import Face from '@/components/Face'
 import DrawButton from './DrawButton'
 import RevealAssignment from './RevealAssignment'
 import ShareActions from '@/components/ShareActions'
@@ -39,84 +40,43 @@ export default async function AmigoGroupPage({ params }: Props) {
   const assignment = group.assignment
 
   return (
-    <div style={{ maxWidth: 680, margin: '0 auto' }}>
-      <div style={{ marginBottom: 20 }}>
-        <Link href="/dashboard/amigo" className="rg-mono" style={{ color: 'var(--ink-muted)', textDecoration: 'none', fontSize: 10 }}>
-          ← AMIGO INVISIBLE
-        </Link>
-      </div>
-
-      <h1 className="rg-display" style={{ fontSize: 'clamp(2.5rem, 8vw, 4.5rem)', marginBottom: 24 }}>
-        {group.name.toUpperCase()}
-      </h1>
+    <div className="mx-auto" style={{ maxWidth: 600 }}>
+      <h1 className="t-title mb-7">{group.name}</h1>
 
       {/* Result for the caller: who they gift to */}
       {group.drawn && assignment && (
-        <RevealAssignment
-          name={assignment.display_name}
-          username={assignment.username}
-          slug={assignment.slug}
-        />
+        <RevealAssignment name={assignment.display_name} username={assignment.username} slug={assignment.slug} />
       )}
+      {group.drawn && !assignment && <p className="notice">Este grupo ya se sorteó.</p>}
 
-      {group.drawn && !group.is_member && !group.is_owner && (
-        <div className="rg-card" style={{ padding: 20, marginBottom: 24 }}>
-          Este grupo ya se sorteó.
-        </div>
-      )}
-
-      {/* Invite */}
       {!group.drawn && (
-        <div className="rg-card" style={{ padding: 20, marginBottom: 24 }}>
-          <div className="rg-mono" style={{ fontSize: 9, marginBottom: 8, color: 'var(--ink-muted)' }}>LINK DE INVITACIÓN</div>
-          <div style={{ marginBottom: 14 }}>
-            <ShareActions url={inviteUrl} label="Link de invitación" title={`Amigo invisible: ${group.name}`} />
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(`¡Armemos el amigo invisible! Entrá acá y creá tu lista: ${inviteUrl}`)}`}
-              target="_blank" rel="noopener noreferrer"
-              className="rg-btn"
-              style={{ padding: '10px 14px', fontSize: 11, background: '#25D366', color: 'var(--ink)', border: '2px solid var(--ink)', boxShadow: 'var(--shadow-sm)' }}
-            >
-              COMPARTIR POR WHATSAPP
-            </a>
-            {!group.is_member && (
-              <Link href={`/unirse/${group.invite_code}`} className="rg-btn rg-btn-ghost" style={{ padding: '10px 14px', fontSize: 11 }}>
-                PARTICIPAR
-              </Link>
-            )}
-          </div>
-        </div>
+        <section>
+          <h2 className="t-sub mb-4">Invitá con este link</h2>
+          <ShareActions url={inviteUrl} label="Link de invitación" title={`Amigo invisible: ${group.name}`}
+            message={`Armemos el amigo invisible de ${group.name}. Entrá acá y hacé tu lista:`} />
+          {!group.is_member && (
+            <p className="mt-2 text-center"><Link href={`/unirse/${group.invite_code}`} className="text-btn inline-flex items-center">Jugar yo también</Link></p>
+          )}
+        </section>
       )}
 
-      {/* Participants */}
-      <div className="rg-card" style={{ padding: 20, marginBottom: 24 }}>
-        <div className="rg-mono" style={{ fontSize: 9, marginBottom: 12, color: 'var(--ink-muted)' }}>
-          PARTICIPANTES ({count})
-        </div>
-        {count === 0 ? (
-          <p style={{ fontSize: 13, margin: 0 }}>Todavía nadie entró.</p>
-        ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <section className="section">
+        <h2 className="t-sub mb-3">{group.drawn ? 'Juegan' : 'Ya entraron'}</h2>
+        {count === 0 ? <p className="muted">Todavía nadie.</p> : (
+          <ul className="rows">
             {group.members.map((m, i) => (
-              <li key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14, fontWeight: 700 }}>
-                <span>{m.display_name}</span>
-                {!m.has_list && <span className="rg-mono" style={{ fontSize: 9, color: 'var(--ink-muted)' }}>SIN LISTA</span>}
+              <li key={i} className="line">
+                <Face name={m.display_name} />
+                <span className="grow">{m.display_name}{!m.has_list && <span className="muted">Le falta la lista</span>}</span>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </section>
 
       {/* Draw: organizer only, before the draw */}
       {group.is_owner && !group.drawn && (
-        <div className="rg-card" style={{ padding: 20 }}>
-          <div className="rg-mono" style={{ fontSize: 9, marginBottom: 12, color: 'var(--ink-muted)' }}>
-            SORTEO · NO SE PUEDE DESHACER
-          </div>
-          <DrawButton groupId={group.id} canDraw={count >= 3} participants={count} />
-        </div>
+        <section className="mt-8"><DrawButton groupId={group.id} canDraw={count >= 3} participants={count} /></section>
       )}
     </div>
   )

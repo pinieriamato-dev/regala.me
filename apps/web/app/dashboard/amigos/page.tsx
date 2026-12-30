@@ -1,8 +1,9 @@
 import { createServerSupabase } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { occasionEmoji } from 'shared'
-import type { OccasionId } from 'shared'
+import { occasionDay } from 'shared'
+import Face from '@/components/Face'
+import ListTile from '@/components/ListTile'
 import { sendFriendRequest, acceptFriendRequest, removeFriendship } from './actions'
 
 type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null }
@@ -11,7 +12,9 @@ type FriendList = {
   id: string
   title: string
   slug: string
-  occasion: OccasionId | null
+  occasion: string | null
+  occasion_date: string | null
+  paper?: string | null
   owner_id: string
   owner: { username: string; display_name: string | null } | null
 }
@@ -65,7 +68,8 @@ export default async function AmigosPage({ searchParams }: { searchParams: Promi
   const { data: feedData } = friendIds.length
     ? await supabase
         .from('wishlists')
-        .select('id, title, slug, occasion, owner_id, owner:profiles!owner_id(username, display_name)')
+        // Every column: `paper` may not exist yet, and naming it would fail the whole query.
+        .select('*, owner:profiles!owner_id(username, display_name)')
         .in('owner_id', friendIds)
         .in('privacy_level', ['public', 'friends'])
         .order('created_at', { ascending: false })
@@ -73,160 +77,91 @@ export default async function AmigosPage({ searchParams }: { searchParams: Promi
     : { data: [] }
   const feed = (feedData ?? []) as unknown as FriendList[]
 
-  const btn = { padding: '8px 14px', fontSize: 11 } as const
-  const section = { marginBottom: 40 } as const
+  const personLine = (p: Person, actions: React.ReactNode, linked = false, note = `@${p.username}`) => {
+    const who = (
+      <>
+        <Face name={nameOf(p)} src={p.avatar_url} />
+        <span className="grow">{nameOf(p)}<span className="muted">{note}</span></span>
+      </>
+    )
+    return (
+      <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 pb-1">
+        {linked ? <Link href={`/${encodeURIComponent(p.username)}`} className="line flex-1">{who}</Link> : <span className="line flex-1" style={{ minWidth: 200 }}>{who}</span>}
+        <span className="flex gap-3">{actions}</span>
+      </li>
+    )
+  }
 
   return (
     <div>
-      <div style={{ marginBottom: 32 }}>
-        <div className="rg-mono" style={{ marginBottom: 4 }}>Amigos</div>
-        <h1 className="rg-display" style={{ fontSize: 'clamp(3rem, 6vw, 5rem)' }}>
-          TUS <span className="rg-em">AMIGOS.</span>
-        </h1>
-      </div>
+      <h1 className="t-title mb-7">Amigos</h1>
 
-      {/* Lists from friends */}
-      <section style={section}>
-        <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Listas de tus amigos</h2>
-        {friendIds.length === 0 ? (
-          <div className="rg-empty">
-            <div className="rg-display" style={{ fontSize: 28, marginBottom: 10 }}>SUMÁ A <span className="rg-em">TU GENTE.</span></div>
-            <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)', margin: '0 auto 20px', maxWidth: 360 }}>
-              Buscalos por nombre o usuario y ves sus listas sin pedir el link.
-            </p>
-            <a href="#buscar-gente" className="rg-btn rg-btn-primary" style={btn}>BUSCAR GENTE ↓</a>
-          </div>
-        ) : feed.length === 0 ? (
-          <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)' }}>Tus amigos todavía no tienen listas públicas.</p>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
-            {feed.map(list => {
-              const username = list.owner?.username
-              if (!username) return null
-              return (
-                <Link
-                  key={list.id}
-                  href={`/${username}/${list.slug}`}
-                  className="rg-card"
-                  style={{ padding: 18, textDecoration: 'none', color: 'inherit' }}
-                >
-                  <div className="rg-mono" style={{ fontSize: 9, marginBottom: 8, color: 'var(--ink-muted)' }}>
-                    {occasionEmoji(list.occasion ?? 'other')} DE {nameOf({ username, display_name: list.owner?.display_name ?? null }).toUpperCase()}
-                  </div>
-                  <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.2 }}>{list.title}</div>
-                </Link>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Requests waiting for us */}
       {incoming.length > 0 && (
-        <section style={section}>
-          <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Solicitudes para vos</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <section className="mb-12" style={{ maxWidth: 720 }}>
+          <h2 className="t-sub mb-3">Quieren ser tus amigos</h2>
+          <ul className="rows">
             {incoming.map(f => {
               const p = people.get(otherId(f))
-              if (!p) return null
-              return (
-                <div key={f.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ fontWeight: 700 }}>{nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span></div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <form action={acceptFriendRequest.bind(null, f.id)}>
-                      <button type="submit" className="rg-btn rg-btn-primary" style={btn}>ACEPTAR</button>
-                    </form>
-                    <form action={removeFriendship.bind(null, f.id)}>
-                      <button type="submit" className="rg-btn rg-btn-ghost" style={btn}>RECHAZAR</button>
-                    </form>
-                  </div>
-                </div>
-              )
+              return p && personLine(p, (
+                <>
+                  <form action={acceptFriendRequest.bind(null, f.id)}><button type="submit" className="btn is-small">Aceptar</button></form>
+                  <form action={removeFriendship.bind(null, f.id)}><button type="submit" className="text-btn">No, gracias</button></form>
+                </>
+              ))
             })}
+          </ul>
+        </section>
+      )}
+
+      {feed.length > 0 && (
+        <section className="mb-12">
+          <h2 className="t-sub mb-4">Sus listas</h2>
+          <div className="tiles">
+            {feed.map(list => list.owner && (
+              <ListTile key={list.id} href={`/${encodeURIComponent(list.owner.username)}/${list.slug}`} list={list}
+                note={[`De ${nameOf(list.owner)}`, occasionDay(list)].filter(Boolean).join('. ')} />
+            ))}
           </div>
         </section>
       )}
 
-      {/* Search */}
-      <section style={section} id="buscar-gente">
-        <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Buscar gente</h2>
-        <form method="get" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-          <input
-            id="buscar-gente-input"
-            name="q"
-            defaultValue={q}
-            placeholder="Nombre o usuario"
-            className="rg-input"
-            style={{ flex: '1 1 240px', padding: '10px 12px' }}
-          />
-          <button type="submit" className="rg-btn rg-btn-primary" style={btn}>BUSCAR</button>
+      <section style={{ maxWidth: 720 }}>
+        {friendIds.length === 0
+          ? <p className="t-lead mb-5">Buscá a tu gente y vas a ver sus listas acá, sin pedirles el link.</p>
+          : feed.length === 0 && <p className="mb-5 muted">Tus amigos todavía no tienen listas para ver.</p>}
+        <form method="get">
+          <label htmlFor="buscar" className="label">Buscar por nombre o usuario</label>
+          <div className="flex gap-2">
+            <input id="buscar" name="q" type="search" className="input min-w-0 flex-1" autoComplete="off" enterKeyHint="search" defaultValue={q} minLength={2} />
+            <button type="submit" className="btn is-quiet">Buscar</button>
+          </div>
         </form>
-        {q.length >= 2 && results.length === 0 && (
-          <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)' }}>No encontramos a nadie con ese nombre.</p>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {results.map(p => {
-            const pending = outgoing.some(f => otherId(f) === p.id)
-            return (
-              <div key={p.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                <div style={{ fontWeight: 700 }}>{nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span></div>
-                {pending ? (
-                  <span className="rg-mono" style={{ fontSize: 10 }}>SOLICITUD ENVIADA</span>
-                ) : (
-                  <form action={sendFriendRequest.bind(null, p.id)}>
-                    <button type="submit" className="rg-btn rg-btn-yellow" style={btn}>AGREGAR</button>
-                  </form>
-                )}
-              </div>
+        {q.length >= 2 && (
+          results.length === 0
+            ? <p className="mt-4 muted">No encontramos a nadie nuevo con “{q}”.</p>
+            : (
+              <ul className="rows mt-4">
+                {results.map(p => personLine(p, <form action={sendFriendRequest.bind(null, p.id)}><button type="submit" className="btn is-small">Agregar</button></form>, true))}
+              </ul>
             )
-          })}
-        </div>
+        )}
       </section>
 
-      {/* Friends */}
-      <section style={section}>
-        <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Tus amigos ({accepted.length})</h2>
-        {accepted.length === 0 ? (
-          <div className="rg-empty" style={{ padding: '24px' }}>
-            <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)', margin: 0 }}>Todavía no agregaste a nadie.</p>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {(accepted.length > 0 || outgoing.length > 0) && (
+        <section className="section" style={{ maxWidth: 720 }}>
+          <h2 className="t-sub mb-3">Tus amigos</h2>
+          <ul className="rows">
             {accepted.map(f => {
               const p = people.get(otherId(f))
-              if (!p) return null
-              return (
-                <div key={f.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <Link href={`/${p.username}`} style={{ fontWeight: 700, color: 'inherit', textDecoration: 'none' }}>
-                    {nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span>
-                  </Link>
-                  <form action={removeFriendship.bind(null, f.id)}>
-                    <button type="submit" className="rg-btn rg-btn-ghost" style={btn}>QUITAR</button>
-                  </form>
-                </div>
-              )
+              return p && personLine(p, <form action={removeFriendship.bind(null, f.id)}><button type="submit" className="text-btn">Quitar</button></form>, true)
             })}
-          </div>
-        )}
-      </section>
-
-      {outgoing.length > 0 && (
-        <section style={section}>
-          <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Solicitudes enviadas</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {outgoing.map(f => {
               const p = people.get(otherId(f))
-              if (!p) return null
-              return (
-                <div key={f.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ fontWeight: 700 }}>{nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span></div>
-                  <form action={removeFriendship.bind(null, f.id)}>
-                    <button type="submit" className="rg-btn rg-btn-ghost" style={btn}>CANCELAR</button>
-                  </form>
-                </div>
-              )
+              return p && personLine(p, (
+                <form action={removeFriendship.bind(null, f.id)}><button type="submit" className="text-btn">Cancelar</button></form>
+              ), true, 'Falta que acepte')
             })}
-          </div>
+          </ul>
         </section>
       )}
     </div>

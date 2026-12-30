@@ -1,55 +1,25 @@
 'use client'
 
-import { useActionState } from 'react'
 import { updatePassword } from '@/app/auth/actions'
-import TopBar from '@/components/TopBar'
+import Entry from '@/components/Entry'
 import { Field } from '@/components/Field'
+import { useFormAction } from '@/lib/use-form-action'
 
 export default function ResetPasswordForm() {
-  const [state, action, pending] = useActionState(updatePassword, null)
+  const { state, form, pending } = useFormAction(updatePassword)
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--ink)' }}>
-      <TopBar band />
-
-      <main id="main" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '60px 20px' }}>
-        <div style={{ width: '100%', maxWidth: 400 }}>
-          <h1 className="rg-display" style={{ fontSize: 'clamp(3rem, 8vw, 4.5rem)', marginBottom: 6 }}>
-            NUEVA<br /><span className="rg-em">CLAVE.</span>
-          </h1>
-          <p style={{ fontSize: 13, lineHeight: 1.5, color: 'rgba(15,15,15,0.75)', marginBottom: 28 }}>
-            Elegí una contraseña nueva para tu cuenta.
-          </p>
-
-          <div className="rg-card" style={{ padding: 24 }}>
-            <form action={action} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <Field label="Nueva contraseña">
-                <input className="rg-input" type="password" name="password" autoComplete="new-password"
-                  placeholder="Mínimo 6 caracteres, letras y números" minLength={6} required />
-              </Field>
-              <Field label="Confirmar contraseña">
-                <input className="rg-input" type="password" name="confirm" autoComplete="new-password"
-                  placeholder="Repetí la contraseña" minLength={6} required />
-              </Field>
-
-              {state?.error && (
-                <div role="alert" style={{
-                  padding: '10px 14px', background: 'rgba(230,51,34,0.08)',
-                  border: '2px solid var(--red)', borderRadius: '4px',
-                  fontSize: 12, color: 'var(--red-ink)', fontWeight: 700,
-                }}>
-                  {state.error}
-                </div>
-              )}
-
-              <button className="rg-btn rg-btn-primary" type="submit" disabled={pending}
-                style={{ width: '100%', padding: '14px', marginTop: 4, opacity: pending ? 0.6 : 1 }}>
-                {pending ? '...' : 'GUARDAR CONTRASEÑA →'}
-              </button>
-            </form>
-          </div>
-        </div>
-      </main>
-    </div>
+    <Entry>
+      <h1 className="t-title mb-7">Elegí tu contraseña nueva</h1>
+      <form {...form} className="stack">
+        <Field label="Contraseña nueva" hint="Al menos 6 caracteres, con letras y números.">
+          <input className="input" type="password" name="password" autoComplete="new-password" minLength={6} required />
+        </Field>
+        <Field label="Otra vez, para confirmar" error={state?.error}>
+          <input className="input" type="password" name="confirm" autoComplete="new-password" minLength={6} required />
+        </Field>
+        <button className="btn is-wide" type="submit" disabled={pending}>{pending ? 'Guardando…' : 'Guardar'}</button>
+      </form>
+    </Entry>
   )
 }

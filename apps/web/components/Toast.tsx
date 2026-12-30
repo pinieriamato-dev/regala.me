@@ -29,7 +29,7 @@ export function Toast({ message, token, duration = 3500 }: Props) {
       aria-live="polite"
       style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 50, pointerEvents: 'none' }}
     >
-      {shown && <div className="rg-toast">✓ {shown}</div>}
+      {shown && <div className="toast">{shown}</div>}
     </div>
   )
 }

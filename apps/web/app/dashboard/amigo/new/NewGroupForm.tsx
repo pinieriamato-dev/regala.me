@@ -1,13 +1,15 @@
 'use client'
 
-import { useActionState, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { Field } from '@/components/Field'
 import { createAmigoGroup } from '@/app/dashboard/amigo/actions'
 import type { AmigoResult } from '@/app/dashboard/amigo/actions'
+import { useFormAction } from '@/lib/use-form-action'
 
 export default function NewGroupForm() {
   const router = useRouter()
-  const [state, action, pending] = useActionState<AmigoResult, FormData>(createAmigoGroup, null)
+  const { state, form, pending } = useFormAction<AmigoResult>(createAmigoGroup)
 
   useEffect(() => {
     if (state && 'redirectTo' in state) router.push(state.redirectTo)
@@ -16,39 +18,11 @@ export default function NewGroupForm() {
   const busy = pending || (!!state && 'redirectTo' in state)
 
   return (
-    <div className="rg-card" style={{ padding: 28 }}>
-      {state && 'error' in state && (
-        <p style={{ color: 'var(--red-ink)', fontWeight: 700, fontSize: 13, marginBottom: 16, padding: '10px 14px', border: '2px solid var(--red)' }}>
-          {state.error}
-        </p>
-      )}
-      <form action={action} style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-        <div>
-          <div className="rg-mono" style={{ fontSize: 9, marginBottom: 8, color: 'var(--ink-muted)' }}>
-            NOMBRE DEL GRUPO *
-          </div>
-          <input
-            name="name"
-            type="text"
-            required
-            maxLength={80}
-            placeholder="Ej: Amigo invisible oficina 2026"
-            className="rg-input"
-            style={{ fontSize: 14 }}
-          />
-        </div>
-        <p style={{ fontSize: 12, color: 'var(--ink-muted)', margin: 0 }}>
-          Después te damos un link para compartir por WhatsApp. Cada persona que entre crea su propia lista. Cuando estén todos, sorteás.
-        </p>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rg-btn rg-btn-primary"
-          style={{ width: '100%', padding: '16px', fontSize: 14, opacity: busy ? 0.6 : 1 }}
-        >
-          {busy ? 'CREANDO...' : 'CREAR GRUPO →'}
-        </button>
-      </form>
-    </div>
+    <form {...form} className="stack">
+      <Field label="Quiénes juegan" error={state && 'error' in state ? state.error : null} hint="Después te damos el link para invitarlos.">
+        <input name="name" className="input" required maxLength={80} autoComplete="off" autoCapitalize="sentences" placeholder="Los de la oficina" />
+      </Field>
+      <button type="submit" className="btn is-wide" disabled={busy}>{busy ? 'Creando…' : 'Crear el sorteo'}</button>
+    </form>
   )
 }

@@ -1,17 +1,15 @@
 'use client'
 
-// Replaces the root layout when it crashes, so it must render its own <html> and <body>.
+// Replaces the root layout when it crashes, so it must render its own <html> and <body> and can't use its styles.
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
     <html lang="es">
-      <body style={{ margin: 0, background: '#F2F0E6', color: '#0F0F0F', fontFamily: 'system-ui, sans-serif' }}>
-        <main id="main" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 32, textAlign: 'center' }}>
-          <h1 style={{ fontFamily: 'Impact, sans-serif', textTransform: 'uppercase', fontSize: 48, lineHeight: 0.9, margin: 0 }}>
-            ALGO SALIÓ MAL.
-          </h1>
-          <p style={{ margin: 0 }}>Recargá la página o probá de nuevo.</p>
-          <button type="button" onClick={reset} style={{ padding: '14px 24px', background: '#F5E13E', color: '#0F0F0F', border: '2px solid #0F0F0F', boxShadow: '3px 3px 0 0 #0F0F0F', fontWeight: 700, cursor: 'pointer' }}>
-            PROBAR DE NUEVO
+      <body style={{ margin: 0, background: '#fff', color: '#1B1722', fontFamily: 'system-ui, sans-serif', fontSize: 17, lineHeight: 1.4 }}>
+        <main id="main" style={{ maxWidth: 420, margin: '0 auto', padding: '20vh 20px' }}>
+          <h1 style={{ fontSize: 42, lineHeight: 1, letterSpacing: '-.02em', margin: '0 0 16px' }}>Algo falló</h1>
+          <p style={{ margin: '0 0 28px' }}>No pudimos cargar la página. Probá de nuevo en un momento.</p>
+          <button type="button" onClick={reset} style={{ minHeight: 52, padding: '10px 22px', background: '#1B1722', color: '#fff', border: 0, borderRadius: 14, font: 'inherit', fontWeight: 600, cursor: 'pointer' }}>
+            Probar de nuevo
           </button>
         </main>
       </body>

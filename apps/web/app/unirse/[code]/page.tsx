@@ -2,7 +2,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { decodeParam } from '@/lib/params'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import TopBar from '@/components/TopBar'
+import Entry from '@/components/Entry'
 import JoinForm from './JoinForm'
 
 // Invite page for the amigo invisible draw. Reads the code per request, never prerendered.
@@ -19,71 +19,47 @@ export default async function JoinAmigoPage({ params }: Props) {
   const supabase = await createServerSupabase()
   const { data: { user } } = await supabase.auth.getUser()
 
-  const shell = (children: React.ReactNode) => (
-    <div style={{ minHeight: '100vh', background: 'var(--bg)', color: 'var(--ink)' }}>
-      <TopBar band />
-      <main id="main" style={{ maxWidth: 480, margin: '0 auto', padding: '48px 16px' }}>
-        <div className="rg-mono" style={{ marginBottom: 8 }}>Amigo invisible</div>
-        {children}
-      </main>
-    </div>
+  const shell = (title: string, children: React.ReactNode) => (
+    <Entry paper="confites">
+      <h1 className="t-title">{title}</h1>
+      {children}
+    </Entry>
   )
 
   if (!user) {
-    const nextPath = `/unirse/${encodeURIComponent(code)}`
-    return shell(
+    const next = encodeURIComponent(`/unirse/${encodeURIComponent(code)}`)
+    return shell('Te invitaron a un amigo invisible', (
       <>
-        <h1 className="rg-display" style={{ fontSize: 'clamp(2.5rem, 8vw, 4rem)', marginBottom: 20 }}>
-          TE INVITARON <span className="rg-em">AL SORTEO.</span>
-        </h1>
-        <div className="rg-card" style={{ padding: 24 }}>
-          <p style={{ fontSize: 14, marginTop: 0 }}>Entrá o creá tu cuenta y te traemos de vuelta al sorteo.</p>
-          <Link href={`/auth?mode=signup&next=${encodeURIComponent(nextPath)}`} className="rg-btn rg-btn-primary" style={{ width: '100%', padding: '14px', fontSize: 13, justifyContent: 'center' }}>
-            ENTRAR O CREAR CUENTA →
-          </Link>
+        <p className="t-lead mt-4 mb-7">Entrá con tu cuenta y te traemos de vuelta acá. Si no tenés, la hacés en un minuto.</p>
+        <div className="grid gap-3">
+          <Link href={`/auth?mode=signup&next=${next}`} className="btn">Crear mi cuenta</Link>
+          <Link href={`/auth?next=${next}`} className="btn is-quiet">Ya tengo cuenta</Link>
         </div>
       </>
-    )
+    ))
   }
 
   const { data, error } = await supabase.rpc('sa_preview_invite', { p_invite_code: code })
   if (error || !data) {
-    return shell(
-      <>
-        <h1 className="rg-display" style={{ fontSize: 'clamp(2.5rem, 8vw, 4rem)', marginBottom: 20 }}>
-          NO ENCONTRAMOS <span className="rg-em">EL GRUPO.</span>
-        </h1>
-        <p style={{ fontSize: 14 }}>Revisá el link que te pasaron.</p>
-      </>
-    )
+    return shell('No encontramos ese sorteo', <p className="t-lead mt-4">Puede que el link esté cortado. Pedile a quien te invitó que te lo pase de nuevo.</p>)
   }
 
   const preview = data as Preview
   if (preview.is_member) redirect(`/dashboard/amigo/${preview.id}`)
 
   if (preview.drawn) {
-    return shell(
-      <>
-        <h1 className="rg-display" style={{ fontSize: 'clamp(2.5rem, 8vw, 4rem)', marginBottom: 20 }}>
-          YA SE <span className="rg-em">SORTEÓ.</span>
-        </h1>
-        <p style={{ fontSize: 14 }}>Este grupo ya tiene sorteo hecho, no se puede entrar.</p>
-      </>
-    )
+    return shell('Ya se sorteó', <p className="t-lead mt-4">{preview.name} ya hizo el sorteo y no puede entrar nadie más.</p>)
   }
 
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', user.id).single()
   const defaultName = profile?.display_name ?? user.email?.split('@')[0] ?? ''
 
-  return shell(
+  return shell(preview.name, (
     <>
-      <h1 className="rg-display" style={{ fontSize: 'clamp(2.5rem, 8vw, 4rem)', marginBottom: 12 }}>
-        {preview.name.toUpperCase()}
-      </h1>
-      <p className="rg-mono" style={{ fontSize: 10, marginBottom: 24, color: 'var(--ink-muted)' }}>
-        {preview.member_count} {preview.member_count === 1 ? 'PARTICIPANTE' : 'PARTICIPANTES'} HASTA AHORA
+      <p className="t-lead mt-4 mb-7">
+        Es un amigo invisible.{preview.member_count > 0 && ` Ya ${preview.member_count === 1 ? 'entró 1 persona' : `entraron ${preview.member_count} personas`}.`}
       </p>
       <JoinForm code={code} defaultName={defaultName} />
     </>
-  )
+  ))
 }

@@ -1,153 +1,62 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { unstable_rethrow } from 'next/navigation'
+import { NO_CONNECTION } from '@/lib/use-form-action'
 import { mergeWishlists } from '@/app/dashboard/actions'
-import { occasionEmoji } from 'shared'
-import type { OccasionId } from 'shared'
+import { Field } from '@/components/Field'
 
-export type ListSummary = {
-  id: string
-  title: string
-  occasion: string | null
-  is_default: boolean
-  items: { id: string }[]
-}
+export type ListSummary = { id: string; title: string; is_default: boolean; items: { id: string }[] }
 
 export default function MergeForm({ lists }: { lists: ListSummary[] }) {
-  const [sourceId, setSourceId] = useState<string | null>(null)
-  const [targetId, setTargetId] = useState<string | null>(null)
-  const [pending, startTransition] = useTransition()
+  const [sourceId, setSourceId] = useState('')
+  const [targetId, setTargetId] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [pending, startTransition] = useTransition()
 
   const source = lists.find(l => l.id === sourceId)
   const target = lists.find(l => l.id === targetId)
-  const canMerge = !!(sourceId && targetId && sourceId !== targetId)
+  const count = source?.items.length ?? 0
 
-  const handleMerge = () => {
-    if (!canMerge) return
+  const merge = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!source || !target) return
     setError(null)
     startTransition(async () => {
       // On success the action redirects to the merged list, so we only come back here on failure.
-      const res = await mergeWishlists(sourceId!, targetId!)
-      if (res?.error) setError(res.error)
+      try {
+        const res = await mergeWishlists(source.id, target.id)
+        if (res?.error) setError(res.error)
+      } catch (e) {
+        unstable_rethrow(e)
+        setError(NO_CONNECTION)
+      }
     })
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-      {/* Info banner */}
-      <div className="rg-card-yellow" style={{ padding: '14px 18px' }}>
-        <p className="rg-mono" style={{ fontSize: 10, margin: 0 }}>
-          TODOS LOS REGALOS DE LA LISTA 1 SE MUEVEN A LA LISTA 2. LA LISTA 1 DESAPARECE. ESTA ACCIÓN NO SE PUEDE DESHACER.
+    <form onSubmit={merge} className="stack">
+      <Field label="Pasar los regalos de">
+        <select className="input" required value={sourceId} onChange={(e) => { setSourceId(e.target.value); if (e.target.value === targetId) setTargetId('') }}>
+          <option value="" disabled>Elegí una lista</option>
+          {/* The main list can't be dissolved. */}
+          {lists.filter(l => !l.is_default).map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
+        </select>
+      </Field>
+      <Field label="A esta otra">
+        <select className="input" required value={targetId} onChange={e => setTargetId(e.target.value)}>
+          <option value="" disabled>Elegí una lista</option>
+          {lists.filter(l => l.id !== sourceId).map(l => <option key={l.id} value={l.id}>{l.title}</option>)}
+        </select>
+      </Field>
+      {source && target && (
+        <p className="notice">
+          {count === 0 ? `${source.title} está vacía` : count === 1 ? `El regalo de ${source.title} pasa a ${target.title}` : `Los ${count} regalos de ${source.title} pasan a ${target.title}`}.
+          {' '}Después {source.title} se borra y su link deja de andar.
         </p>
-      </div>
-
-      {/* Two-column selector */}
-      <div className="rg-merge-grid">
-        {/* Source */}
-        <div>
-          <div className="rg-mono" style={{ fontSize: 10, marginBottom: 12, color: 'var(--ink-muted)' }}>
-            1. ELEGÍ LA LISTA QUE SE DISUELVE
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {lists.map(list => {
-              const isSelected  = sourceId === list.id
-              const isDisabled  = targetId === list.id || list.is_default
-              return (
-                <button
-                  key={list.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => setSourceId(isSelected ? null : list.id)}
-                  disabled={isDisabled}
-                  style={{
-                    padding: '14px 16px', textAlign: 'left', borderRadius: 4, cursor: isDisabled ? 'not-allowed' : 'pointer',
-                    background: isSelected ? 'var(--ink)' : isDisabled ? 'rgba(15,15,15,0.04)' : 'var(--paper)',
-                    color:      isSelected ? 'var(--paper)' : isDisabled ? 'rgba(15,15,15,0.25)' : 'var(--ink)',
-                    border:    `2px solid ${isDisabled ? 'rgba(15,15,15,0.12)' : 'var(--ink)'}`,
-                    boxShadow:  isSelected ? '3px 3px 0 0 var(--red)' : isDisabled ? 'none' : '3px 3px 0 0 var(--ink)',
-                  }}
-                >
-                  <div style={{ fontWeight: 800, fontSize: 13 }}>
-                    {occasionEmoji(list.occasion as OccasionId)} {list.title}
-                  </div>
-                  <div className="rg-mono" style={{ fontSize: 9, marginTop: 4, opacity: 0.6 }}>
-                    {list.items.length} REGALO{list.items.length !== 1 ? 'S' : ''}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Arrow */}
-        <div aria-hidden="true" className="rg-merge-arrow" style={{
-          color: canMerge ? 'var(--ink)' : 'rgba(15,15,15,0.2)', transition: 'color 0.15s',
-        }}>→</div>
-
-        {/* Target */}
-        <div>
-          <div className="rg-mono" style={{ fontSize: 10, marginBottom: 12, color: 'var(--ink-muted)' }}>
-            2. ¿A CUÁL VAN LOS REGALOS?
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {lists.map(list => {
-              const isSelected  = targetId === list.id
-              const isDisabled  = sourceId === list.id
-              return (
-                <button
-                  key={list.id}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => setTargetId(isSelected ? null : list.id)}
-                  disabled={isDisabled}
-                  style={{
-                    padding: '14px 16px', textAlign: 'left', borderRadius: 4, cursor: isDisabled ? 'not-allowed' : 'pointer',
-                    background: isSelected ? 'var(--ink)' : isDisabled ? 'rgba(15,15,15,0.04)' : 'var(--paper)',
-                    color:      isSelected ? 'var(--paper)' : isDisabled ? 'rgba(15,15,15,0.25)' : 'var(--ink)',
-                    border:    `2px solid ${isDisabled ? 'rgba(15,15,15,0.12)' : 'var(--ink)'}`,
-                    boxShadow:  isSelected ? '3px 3px 0 0 var(--green)' : isDisabled ? 'none' : '3px 3px 0 0 var(--ink)',
-                  }}
-                >
-                  <div style={{ fontWeight: 800, fontSize: 13 }}>
-                    {occasionEmoji(list.occasion as OccasionId)} {list.title}
-                  </div>
-                  <div className="rg-mono" style={{ fontSize: 9, marginTop: 4, opacity: 0.6 }}>
-                    {list.items.length} REGALO{list.items.length !== 1 ? 'S' : ''}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Result preview */}
-      {canMerge && source && target && (
-        <div className="rg-card-ink" style={{ padding: '18px 20px' }}>
-          <div className="rg-mono" style={{ fontSize: 9, color: 'var(--paper-muted)', marginBottom: 8 }}>RESULTADO</div>
-          <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--paper)' }}>
-            {occasionEmoji(target.occasion as OccasionId)} {target.title}
-          </div>
-          <div className="rg-mono" style={{ fontSize: 10, color: 'var(--paper-muted)', marginTop: 4 }}>
-            {source.items.length + target.items.length} REGALOS EN TOTAL — {source.title.toUpperCase()} DESAPARECE
-          </div>
-        </div>
       )}
-
-      {error && (
-        <p role="alert" style={{ fontSize: 12, color: 'var(--red-ink)', fontWeight: 700, margin: 0 }}>{error}</p>
-      )}
-
-      <button
-        type="button"
-        onClick={handleMerge}
-        disabled={!canMerge || pending}
-        className="rg-btn rg-btn-primary"
-        style={{ width: '100%', padding: '16px', fontSize: 14, opacity: (!canMerge || pending) ? 0.4 : 1 }}
-      >
-        {pending ? 'COMBINANDO...' : 'COMBINAR LISTAS →'}
-      </button>
-    </div>
+      {error && <p role="alert" className="error" style={{ margin: 0 }}>{error}</p>}
+      <button type="submit" className="btn is-wide" disabled={!source || !target || pending}>{pending ? 'Juntando…' : 'Juntar las listas'}</button>
+    </form>
   )
 }

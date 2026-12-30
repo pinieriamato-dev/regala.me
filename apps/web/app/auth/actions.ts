@@ -4,6 +4,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { safeNext } from '@/lib/safe-next'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
+import { authErrorMessage } from '@/lib/auth-errors'
 
 type AuthState = { error?: string; success?: string } | null
 
@@ -72,7 +73,7 @@ export async function handleAuth(_prevState: AuthState, formData: FormData): Pro
         captchaToken,
       },
     })
-    if (error) return { error: error.message }
+    if (error) return { error: authErrorMessage(error) }
     return { success: '¡Cuenta creada! Revisá tu email para confirmar tu dirección.' }
   }
 
@@ -87,10 +88,10 @@ export async function handleAuth(_prevState: AuthState, formData: FormData): Pro
     password: parsed.data.password,
     options: { captchaToken },
   })
-  if (error) return { error: error.message }
+  if (error) return { error: authErrorMessage(error) }
   if (!data.user?.email_confirmed_at) {
     await supabase.auth.signOut()
-    return { error: 'Necesitás confirmar tu email antes de ingresar. Revisá tu bandeja de entrada.' }
+    return { error: 'Todavía no confirmaste tu mail. Buscá el link que te mandamos.' }
   }
   redirect(next)
 }
@@ -108,7 +109,7 @@ export async function requestPasswordReset(_prevState: AuthState, formData: Form
     redirectTo: `${siteUrl}/auth/callback?type=recovery&next=/auth/reset-password`,
     captchaToken,
   })
-  if (error) return { error: error.message }
+  if (error) return { error: authErrorMessage(error) }
   return { success: 'Si ese email tiene una cuenta, vas a recibir un link para restablecer tu contraseña.' }
 }
 
@@ -121,7 +122,7 @@ export async function updatePassword(_prevState: AuthState, formData: FormData):
 
   const supabase = await createServerSupabase()
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password })
-  if (error) return { error: error.message }
+  if (error) return { error: authErrorMessage(error) }
   redirect('/dashboard')
 }
 
