@@ -5,7 +5,7 @@
 > **Status:** `todo` · `doing` · `blocked` · `done`
 > Focus: **web (mobile-first)**. Native app is paused.
 
-Last updated: 2026-10-19 (after #12, #13, #14, #15, #16, #17, #18, #19, #21, #22, #23, #25, #26 merged)
+Last updated: 2026-12-31 (after #59 merged)
 
 ---
 
@@ -13,8 +13,8 @@ Last updated: 2026-10-19 (after #12, #13, #14, #15, #16, #17, #18, #19, #21, #22
 
 | # | Item | Why | Owner | Status |
 |---|---|---|---|---|
-| N1 | **Enforce surprise mode server-side.** Don't send claimer names/claimed state to the owner when `is_surprise`. Hide the claimed count on the dashboard and claimed badges on the owner's public view. | Today the owner sees "1 RECLAMADOS", "✓ RECLAMADO Mate imperial", and names are in the HTML. Breaks the core promise. | Claude | done |
-| N2 | **Undo / release a claim.** Gifter "deshacer" (token in localStorage), owner "liberar" button. | Mistakes currently need a manual DB edit. SQL (`docs/sql/2026-10-19-claim-release.sql`) applied 2026-10-19. Claims made before that have no token, so only the owner can release them. | Claude | done |
+| N1 | **Enforce surprise mode server-side.** Don't send claimer names/claimed state to the owner when `is_surprise`. Hide the claimed count on the dashboard and claimed badges on the owner's public view. | Today the owner sees "1 RECLAMADOS", "✓ RECLAMADO Mate imperial", and names are in the HTML. Breaks the core promise. Since #59 there is no surprise mode: every list hides from its owner what was taken. | Claude | done |
+| N2 | **Undo / release a claim.** Gifter "deshacer" (token in localStorage), owner "liberar" button. | Mistakes currently need a manual DB edit. SQL (`docs/sql/2026-10-19-claim-release.sql`) applied 2026-10-19. Claims made before that have no token, so only the owner can release them. Since #59 the owner can no longer release a claim: it would tell them it was taken. | Claude | done |
 | N3 | **Claim abuse protection.** Rate limit per IP + per list on `claimItem`, length/charset checks on names. | A script can claim a whole list in seconds. Per-IP limit is in-memory per instance (best-effort); per-list limit (10/min) is checked in the DB. | Claude | done |
 | N4 | **`link_only` lists done right.** Correct label (not "LISTA PÚBLICA"), `noindex`, random slug suffix. | Today they're labelled public, indexable and the slug is guessable. New slugs get a random suffix; existing lists keep their slug so shared links don't break. | Claude | done |
 | N5 | **Transactional merge.** Single Postgres function (RPC), plus success feedback and a redirect. | Partial failure can delete items; no feedback after merging. Done without SQL: items move in one atomic UPDATE and the source is only deleted once verified empty. | Claude | done |
@@ -30,6 +30,7 @@ Last updated: 2026-10-19 (after #12, #13, #14, #15, #16, #17, #18, #19, #21, #22
 | G3 | **Grant SQL access to the Supabase connector.** | Needed for P1, RLS audit and real metrics. | Gian | todo |
 | G4 | **Mercado Libre app scopes.** Check the ML Developers app; listing links only get a slug title, with no price or image. | Product-link extraction is the main differentiator. | Gian | todo |
 | G5 | **Real testimonials for the landing.** Send 2–3 real quotes from people who used regala.me (with first name and city, and their OK). Claude adds them back to the landing as a section. | Replaces the invented quotes removed in X4. Nothing fake goes back on the page. | Gian | todo |
+| G6 | **Try #59 signed in.** Sign in, upload a photo, paste a real store link, and open a list on two phones to see a gift get wrapped live. | Automated browsers can't pass the captcha, so these were only tested on a local copy. | Gian | todo |
 
 ## Next — growth (Navidad window: launch by ~Nov 15)
 
@@ -39,7 +40,7 @@ Last updated: 2026-10-19 (after #12, #13, #14, #15, #16, #17, #18, #19, #21, #22
 | X2 | **Product analytics** (PostHog). Events: `list_created`, `item_added`, `link_extracted`, `list_shared`, `list_viewed`, `item_claimed`, `signup_from_gifter_footer`. | Measure the viral loop (gifter → creator). | Claude | done |
 | X3 | **Branded OG image.** Archivo Black, bigger title, item count, owner name. | It's the WhatsApp card, the main acquisition surface. | Claude | done |
 | X4 | **Landing page cleanup.** Invented testimonials removed (real quotes pending, see G5); "GRATIS" removed from the landing CTAs; each occasion tile has its own line. | Trust, and the "never promise free forever" rule. | Claude + Gian (quotes) | done |
-| X5 | **Owner notification on claim** (email; respect surprise mode). | Retention + "magic moment". | Claude (after G2) | done |
+| X5 | **Owner notification on claim** (email; respect surprise mode). | Retention + "magic moment". Removed in #59: the owner never learns that a gift was chosen. | Claude (after G2) | done |
 | X6 | **Realtime claimed state** on the gifter page (Supabase Realtime). Merged in #16; live. | Avoids two people buying the same gift. | Claude | done |
 
 ## Later
@@ -47,8 +48,8 @@ Last updated: 2026-10-19 (after #12, #13, #14, #15, #16, #17, #18, #19, #21, #22
 | # | Item | Notes |
 |---|---|---|
 | L1 | Mercado Libre affiliate links on "Comprar" | Main monetization. Needs ML Afiliados approval + monotributo. |
-| L2 | Group gift / colecta via Mercado Pago | DB columns already exist. |
-| L3 | Premium per event (wedding / quinceañera / baby shower) | Cover, invitation + QR, RSVP, custom URL. |
+| L2 | Collect the money of a shared gift via Mercado Pago | Sharing itself shipped in #59: people join by name and settle on their own. |
+| L3 | Premium for event lists (wedding / quinceañera / baby shower) | The general list stays outside of it; lists for an occasion are the paid extra. Cover, invitation + QR, RSVP, custom URL. Nothing is charged or announced yet. |
 | L4 | Item image upload + drag reorder | |
 | L5 | PWA (manifest + install prompt) | App-like without stores. |
 | L6 | SEO landing pages per occasion/country + comparison pages | milistita.com is already doing this. |
@@ -70,6 +71,7 @@ Last updated: 2026-10-19 (after #12, #13, #14, #15, #16, #17, #18, #19, #21, #22
 
 | Date | What | PR |
 |---|---|---|
+| 2026-12-31 | "Papel de regalo" redesign, live store prices, reliable saves, general list + friends, owner never sees what was taken, shared gifts with a set number of people. Three migrations applied | #59 |
 | 2026-10-19 | SSRF guard: pin the resolved IP so the fetch can't re-resolve DNS (L8 part 3) | #26 |
 | 2026-10-19 | SSRF guard: full link-local range and IPv4-mapped IPv6 (L8 part 2, delta on #17) | #23 |
 | 2026-10-19 | Item photo upload and drag reorder (L4) | #22 |
