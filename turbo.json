@@ -13,7 +13,9 @@
         "ML_CLIENT_SECRET",
         "POSTHOG_KEY",
         "POSTHOG_HOST",
-        "SUPABASE_SERVICE_ROLE_KEY"
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "RESEND_API_KEY",
+        "CRON_SECRET"
       ]
     },
     "dev": {

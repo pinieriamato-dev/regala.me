@@ -11,6 +11,7 @@ export const USERNAME_RE = /^[a-z0-9][a-z0-9_-]{2,29}$/
 const RESERVED_USERNAMES = new Set([
   'api', 'auth', 'dashboard', 'unirse', 'regalos-para', 'admin', 'ayuda', 'login',
   'signup', 'perfil', 'premium', 'terminos', 'privacidad', 'sitemap', 'robots', 'manifest', 'papel', 'ejemplo',
+  'ideas', 'sorteo', 'baja', 'amigo-invisible',
 ])
 
 export function parseUsername(raw: string): Parsed<string> {

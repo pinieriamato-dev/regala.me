@@ -52,7 +52,9 @@ regala.me/                          ← monorepo root (Turborepo + pnpm)
 
 ```sql
 -- Auto-created on signup via trigger
-profiles (id PK, username UNIQUE, display_name, bio, birthday, avatar_url, created_at)
+profiles (id PK, username UNIQUE, display_name, bio, birthday, avatar_url, created_at,
+  interests TEXT[])               -- ids from lib/ideas.ts
+-- profile_contacts.birthday_mails: false = no mails about friends' birthdays. No row = yes
 
 wishlists (
   id PK, owner_id → profiles.id, title, slug,
@@ -73,6 +75,7 @@ items (
   sort_order INT, created_at TIMESTAMPTZ,
   live_price NUMERIC nullable,    -- what the store charges now; `price` stays as the owner typed it
   live_price_at, live_price_checked_at TIMESTAMPTZ nullable  -- a trigger clears the three when url changes
+  opened_at TIMESTAMPTZ nullable  -- the owner opened it after the day: it leaves the list for everyone
 )
 
 claims (
@@ -138,7 +141,9 @@ ML_CLIENT_SECRET=<optional — see above>
 HCAPTCHA_SITE_KEY=<optional — gates signup/signin/reset forms; captcha is skipped entirely if unset>
 POSTHOG_KEY=<optional — server-side product analytics (lib/analytics.ts); events are skipped if unset>
 POSTHOG_HOST=<optional — defaults to https://us.i.posthog.com; use the EU host for an EU project>
-SUPABASE_SERVICE_ROLE_KEY=<optional — server-only; live prices need it>
+SUPABASE_SERVICE_ROLE_KEY=<optional — server-only; live prices and birthday mails need it>
+RESEND_API_KEY=<optional — birthday mails; sent from app.regala.me>
+CRON_SECRET=<optional — Vercel sends it to the cron; without it the route only works 13–15 UTC>
 ```
 
 ### Mobile — `apps/mobile/.env`
@@ -318,8 +323,9 @@ URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}
 - Claims go through the `claimItem` server action (`app/[username]/[slug]/actions.ts`), from the gift's sheet (`gift-sheet.tsx`): name → "Lo regalo yo", or "busco con quién" to share it
 - `/ejemplo` is the same page with sample gifts (`lib/example.ts`) and nothing sent to the server
 - OG image: `opengraph-image.tsx` (Satori — every `<div>` with more than one child needs `display: flex`, or it 500s)
-- **The owner never finds out what they're getting**: not in the dashboard, their own gifter view, link previews, emails,
-  error messages or the API. Don't add anything for the owner that depends on `claims`. Signed out, they are one more
+- **Before the day, the owner never finds out what they're getting**: not in the dashboard, their own gifter view, link previews, emails,
+  error messages or the API. Don't add anything for the owner that depends on `claims`. The only way out is `gifts_to_open()` (`lib/open-gifts.ts`, `/dashboard/[id]/abrir`): the database answers once
+  the date (or the birthday, for "Mi lista") has passed, and moving the date opens nothing for a week. Signed out, they are one more
   visitor: they see what's wrapped, not who, and the names of people still looking for company
 - Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Caro busca con quién compartirlo", others join.
   Whoever starts says how many they'll be (2–20): it closes by itself when they're all in, or earlier with "Ya estamos todos".
@@ -329,6 +335,13 @@ URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}
 - `link_only` lists: `noindex`, excluded from sitemap/profile; `createSlug` uses a random suffix
 - No auth required for gifters — just `claimer_name` is collected
 - Footer on every public view: "¿Se viene el tuyo? Hacé tu lista en regala.me"
+
+- **Amigo invisible**: only whoever organizes needs an account. A guest gets `/sorteo/[token]`; the table keeps the token's sha256
+- **Ideas** (`lib/ideas.ts`): picked by hand, no prices. Used in `/ideas`, on an empty "Mi lista" and behind "Dame ideas"
+- **Birthday mails**: `/api/cron/cumples`, daily from `vercel.json`, through Resend. `birthday_mails_sent` keeps it to one per friend and year.
+  Stopping them: `/baja` with a signed link, or the profile
+- `/privacidad` lists every piece of data and every service: update it in the same PR that adds one
+- Sharing a product to the installed app (Android) opens `/dashboard?link=…` (`share_target` in `app/manifest.ts`)
 
 ---
 
@@ -375,7 +388,7 @@ item fields.
 - **The viral loop**: `list_viewed` → `item_claimed` → `signup_viewed` → `signup_sent` (source `lista`) → `signed_up` (source `lista`).
   Build every sign-up link with `signupHref(source)`: it carries `?from=`, kept in the `regalame_from` cookie until the account is confirmed.
 - Also: `store_clicked`, `claim_failed`, `gift_released`, `gift_group_started/joined`, `link_extracted`/`link_failed` (by store), `list_created`,
-  `item_added`, `list_shared`, `friend_requested/accepted`, `draw_created/joined/done`, `dashboard_viewed`, `page_viewed`.
+  `item_added` (`from_idea`), `interests_saved`, `gift_opened`, `list_shared`, `friend_requested/accepted`, `draw_created/joined/done`, `dashboard_viewed`, `page_viewed`.
 - `instrumentation.ts` and the error screens send `$exception`.
 
 **Search**: canonicals, sitemap and structured data use `CANONICAL_URL` (www; the apex redirects). `SITE_URL` is only for links people share.

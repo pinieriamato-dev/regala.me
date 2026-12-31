@@ -11,10 +11,13 @@ type Props = {
   gifts: Gifts
   ownerName: string | null
   isOwner: boolean
+  // The owner will be able to open the gifts once the day passes, and see who gave each one.
+  opens: boolean
+  signedIn: boolean
 }
 
 // The gifts of a list, ready to be chosen. Used by the list's own link and by the person's page.
-export default function GiftList({ list, gifts: { items, taken, groups, canShare }, ownerName, isOwner }: Props) {
+export default function GiftList({ list, gifts: { items, taken, groups, canShare }, ownerName, isOwner, opens, signedIn }: Props) {
   const currency = list.currency ?? 'ARS'
 
   // After the response is sent: nobody waits for the stores.
@@ -39,6 +42,8 @@ export default function GiftList({ list, gifts: { items, taken, groups, canShare
         ownerName={ownerName ?? 'Quien armó la lista'}
         ownerView={isOwner}
         canShare={canShare}
+        opens={opens}
+        signedIn={signedIn}
       />
     </>
   )

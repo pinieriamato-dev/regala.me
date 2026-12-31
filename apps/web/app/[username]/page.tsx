@@ -9,6 +9,7 @@ import FriendButton from '@/components/FriendButton'
 import ListTile from '@/components/ListTile'
 import { friendshipWith } from '@/lib/friends'
 import { getGifts, giftsSummary } from '@/lib/gifts'
+import { interestNames, parseInterests } from '@/lib/ideas'
 import { decodeParam } from '@/lib/params'
 import { CANONICAL_URL, openGraph, profilePath } from '@/lib/site'
 import { signupHref } from '@/lib/signup-source'
@@ -24,7 +25,8 @@ const getPerson = cache(async (username: string) => {
   const supabase = await createServerSupabase()
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, username, display_name, bio, birthday, avatar_url, instagram')
+    // Every column: `interests` may not exist yet.
+    .select('*')
     .eq('username', username)
     .single()
   if (!profile) return null
@@ -77,6 +79,7 @@ export default async function PersonPage({ params }: Props) {
   const { profile, main, gifts, others } = person
   const name = profile.display_name ?? username
   const birthday = formatDay(profile.birthday)
+  const interests = parseInterests(profile.interests)
   const isOwner = user?.id === profile.id
   const friendship = user && !isOwner ? await friendshipWith(supabase, user.id, profile.id) : null
 
@@ -113,8 +116,12 @@ export default async function PersonPage({ params }: Props) {
         {main && gifts && (
           <>
             <p className="t-lead mt-6 mb-7">Elegí un regalo y queda envuelto, así nadie lo repite.</p>
-            <GiftList list={main} gifts={gifts} ownerName={name} isOwner={isOwner} />
+            <GiftList list={main} gifts={gifts} ownerName={name} isOwner={isOwner} opens={!!profile.birthday} signedIn={!!user} />
           </>
+        )}
+
+        {!isOwner && interests.length > 0 && (
+          <p className="mt-10 muted">Le gusta: {interestNames(interests)}. <Link href={`/ideas?gustos=${interests.join(',')}`} className="link text-ink">Más ideas para {name}</Link></p>
         )}
 
         {others.length > 0 && (

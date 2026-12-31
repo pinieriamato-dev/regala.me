@@ -4,7 +4,7 @@ import type { EventProps } from '@/lib/posthog'
 // own list. It travels as ?from= and is kept in a cookie because the account is confirmed later, from a mail.
 export const SOURCE_COOKIE = 'regalame_from'
 
-const SOURCE = /^(inicio|ejemplo|ocasion|amigo-invisible|sorteo|amigos|lista)(?:\.([a-z-]{3,20}|[0-9a-f-]{36}))?$/
+const SOURCE = /^(inicio|ejemplo|ocasion|amigo-invisible|sorteo|amigos|ideas|lista)(?:\.([a-z-]{3,20}|[0-9a-f-]{36}))?$/
 
 export function parseSource(raw: string | null | undefined): EventProps | null {
   const match = raw?.match(SOURCE)

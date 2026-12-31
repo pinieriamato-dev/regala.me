@@ -3,10 +3,11 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
-type Props = { name: string; username: string | null; slug: string | null }
+// With an account they have a list; without one, what they wrote when they joined.
+export type Assignment = { display_name: string; username: string | null; slug: string | null; wish?: string | null }
 
 // The result stays wrapped until the person taps, so nobody nearby sees the name by accident.
-export default function RevealAssignment({ name, username, slug }: Props) {
+export default function RevealAssignment({ display_name: name, username, slug, wish }: Assignment) {
   const [phase, setPhase] = useState<'wrapped' | 'opening' | 'open'>('wrapped')
   const nameRef = useRef<HTMLDivElement>(null)
 
@@ -36,9 +37,10 @@ export default function RevealAssignment({ name, username, slug }: Props) {
         )}
       </div>
       <p className="mt-4 mb-4 muted">Solo vos ves esto.</p>
+      {wish && <p className="mb-4">Le gustaría: {wish}</p>}
       {username && slug
         ? <Link href={`/${encodeURIComponent(username)}/${slug}`} className="btn is-wide">Ver su lista</Link>
-        : <p>{name} todavía no tiene lista.</p>}
+        : !wish && <p>{name} no contó qué le gustaría.</p>}
     </>
   )
 }

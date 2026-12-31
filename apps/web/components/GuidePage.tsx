@@ -23,6 +23,7 @@ export default function GuidePage({ path, name, paper, title, intro, tips, quest
   const others = [
     ...Object.entries(OCCASION_PAGES).map(([id, page]) => ({ href: `/regalos-para/${id}`, name: page.name })),
     { href: '/amigo-invisible', name: 'Amigo invisible' },
+    { href: '/ideas', name: 'Ideas para regalar' },
   ].filter(page => page.href !== path)
 
   return (

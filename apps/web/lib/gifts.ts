@@ -1,4 +1,5 @@
 import { sortGifts, type Item } from 'shared'
+import { stillWanted } from '@/lib/open-gifts'
 import type { createServerSupabase } from '@/lib/supabase/server'
 
 type Client = Awaited<ReturnType<typeof createServerSupabase>>
@@ -40,7 +41,7 @@ export type Gifts = States & { items: Item[] }
 // A list's gifts as a gifter sees them.
 export async function getGifts(supabase: Client, listId: string): Promise<Gifts> {
   const { data } = await supabase.from('items').select('*').eq('wishlist_id', listId)
-  const items = sortGifts((data ?? []) as Item[])
+  const items = sortGifts(((data ?? []) as Item[]).filter(stillWanted))
   return { items, ...(await getStates(supabase, items.map(i => i.id))) }
 }
 

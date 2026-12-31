@@ -1,12 +1,17 @@
 'use client'
 
-import { useId, useOptimistic, useRef, useState, useTransition } from 'react'
+import Link from 'next/link'
+import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from 'react'
 import { formatPrice, isFavourite, livePrice, occasionDay, secureUrl, type Item, type PaperId } from 'shared'
 import { addItem, deleteItem, moveItem, updatePaper } from '@/app/dashboard/actions'
 import GiftPhoto from '@/components/GiftPhoto'
 import PaperPicker from '@/components/PaperPicker'
 import { useSettle } from '@/lib/use-settle'
 import GiftForm, { type Draft } from './gift-form'
+import BirthdayAsk from './birthday-ask'
+import Suggestions from './suggestions'
+import Sheet from '@/components/Sheet'
+import type { InterestId } from '@/lib/ideas'
 import { SettingsSheet, ShareSheet, type ListInfo } from './list-sheets'
 import { NO_CONNECTION } from '@/lib/use-form-action'
 
@@ -21,6 +26,12 @@ type Props = {
   shareUrl: string
   publicPath: string
   merged: boolean
+  // A link sent from another app: read as if it had been pasted.
+  shared: string | null
+  interests: InterestId[]
+  askBirthday: boolean
+  // Gifts from a day that already passed: some still wrapped, or all opened.
+  toOpen: 'new' | 'seen' | null
 }
 
 // Runs at once in the browser; the server confirms and revalidates after.
@@ -34,17 +45,18 @@ function apply(items: Item[], change: Change): Item[] {
   return next
 }
 
-export default function ListEditor({ list, items: serverItems, paper: savedPaper, shareUrl, publicPath, merged }: Props) {
+export default function ListEditor({ list, items: serverItems, paper: savedPaper, shareUrl, publicPath, merged, shared, interests, askBirthday, toOpen }: Props) {
   const [items, change] = useOptimistic(serverItems, apply)
   const [paper, setPaper] = useState(savedPaper)
   const [picking, setPicking] = useState(false)
   const [paperError, setPaperError] = useState('')
-  const [sheet, setSheet] = useState<'settings' | 'share' | null>(null)
+  const [sheet, setSheet] = useState<'settings' | 'share' | 'ideas' | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, startTransition] = useTransition()
   const settle = useSettle()
+  const [startedEmpty] = useState(serverItems.length === 0)
 
   const editing = items.find(i => i.id === editingId)
   const index = items.findIndex(i => i.id === editingId)
@@ -96,7 +108,19 @@ export default function ListEditor({ list, items: serverItems, paper: savedPaper
 
       {merged && <p role="status" className="notice mb-6">Listo, ya están todos los regalos acá.</p>}
 
-      <AddGift listId={list.id} currency={list.currency} onDraft={setDraft} onAdded={settle} />
+      {toOpen === 'new' && (
+        <p className="notice mb-6">Ya pasó el día. <Link href={`/dashboard/${list.id}/abrir`} className="link">Abrir tus regalos</Link></p>
+      )}
+
+      <AddGift listId={list.id} currency={list.currency} shared={shared} onDraft={setDraft} onAdded={settle} />
+
+      {/* Stays while the first ones are added, so the ideas don't jump away after one tap. */}
+      {list.is_default && startedEmpty && (
+        <section className="mt-9">
+          <h2 className="t-sub mb-4">¿No sabés qué poner? Marcá lo que te gusta</h2>
+          <Suggestions listId={list.id} interests={interests} have={items.map(i => i.title)} onAdded={settle} />
+        </section>
+      )}
 
       {actionError && !editing && <p role="alert" className="error">{actionError}</p>}
 
@@ -118,6 +142,14 @@ export default function ListEditor({ list, items: serverItems, paper: savedPaper
         </ul>
       )}
 
+      {!(list.is_default && startedEmpty) && (
+        <p className="mt-3 flex flex-wrap gap-x-6">
+          <button type="button" className="text-btn" onClick={() => setSheet('ideas')}>Dame ideas</button>
+          {toOpen === 'seen' && <Link href={`/dashboard/${list.id}/abrir`} className="text-btn inline-flex items-center">Lo que te regalaron</Link>}
+        </p>
+      )}
+      {askBirthday && items.length > 0 && <BirthdayAsk />}
+
       {/* Nothing to share until there's a gift in it. */}
       {items.length > 0 && (
         <div className="bottom-bar">
@@ -127,6 +159,12 @@ export default function ListEditor({ list, items: serverItems, paper: savedPaper
 
       {sheet === 'settings' && <SettingsSheet list={list} onSaved={() => { setSheet(null); settle() }} onClose={() => setSheet(null)} />}
       {sheet === 'share' && <ShareSheet list={list} url={shareUrl} path={publicPath} onSaved={settle} onClose={() => setSheet(null)} />}
+      {sheet === 'ideas' && (
+        <Sheet label="Ideas" onClose={() => setSheet(null)}>
+          <h2 className="t-sub sheet-title">¿Qué te gusta?</h2>
+          <Suggestions listId={list.id} interests={interests} have={items.map(i => i.title)} onAdded={settle} />
+        </Sheet>
+      )}
       {draft && (
         <GiftForm listId={list.id} currency={list.currency} draft={draft}
           onSaved={() => { setDraft(null); settle() }} onClose={() => setDraft(null)} />
@@ -177,7 +215,7 @@ function GiftNote({ item, currency }: { item: Item; currency: string }) {
 const LINK = /^(https?:\/\/|www\.)\S+$/i
 
 // One box for everything: a link is read and opens a form to check it, any other text goes straight to the list.
-function AddGift({ listId, currency, onDraft, onAdded }: { listId: string; currency: string; onDraft: (draft: Draft) => void; onAdded: () => void }) {
+function AddGift({ listId, currency, shared, onDraft, onAdded }: { listId: string; currency: string; shared: string | null; onDraft: (draft: Draft) => void; onAdded: () => void }) {
   const id = useId()
   const [text, setText] = useState('')
   const [status, setStatus] = useState<'reading' | 'saving' | null>(null)
@@ -207,6 +245,16 @@ function AddGift({ listId, currency, onDraft, onAdded }: { listId: string; curre
       setStatus(null)
     }
   }
+
+  useEffect(() => {
+    if (!shared) return
+    // Out of the address, so going back or refreshing doesn't read it again.
+    window.history.replaceState(null, '', '/dashboard')
+    setText(shared)
+    read(shared)
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const add = async (value: string) => {
     const clean = value.trim()

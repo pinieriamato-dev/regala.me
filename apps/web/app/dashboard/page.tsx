@@ -1,14 +1,17 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { occasionDay } from 'shared'
+import { occasionDay, type Item } from 'shared'
 import { createServerSupabase } from '@/lib/supabase/server'
 import ListTile from '@/components/ListTile'
 import PageView from '@/components/PageView'
+import InstallApp from '@/components/InstallApp'
+import { stillWanted } from '@/lib/open-gifts'
+import { sharedLink } from '@/lib/shared-link'
 import ListScreen from './[id]/list-screen'
 
 // Home: the person's one general list, open and ready to edit. Lists for an occasion are an extra below it.
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ merged?: string }> }) {
-  const { merged } = await searchParams
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = await searchParams
   const supabase = await createServerSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth')
@@ -16,7 +19,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const { data } = await supabase
     .from('wishlists')
     // Every column: `paper` may not exist yet, and naming it would fail the whole query.
-    .select('*, profiles!inner(username), items(id)')
+    .select('*, profiles!inner(*), items(*)')
     .eq('owner_id', user.id)
     .order('created_at', { ascending: false })
   // A database trigger creates the default list with the account.
@@ -24,7 +27,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const others = (data ?? []).filter(l => !l.is_default)
 
   const note = (list: (typeof others)[number]) => {
-    const items = (list.items ?? []) as { id: string }[]
+    const items = ((list.items ?? []) as Item[]).filter(stillWanted)
     return [
       occasionDay(list),
       items.length === 0 ? 'Todavía vacía' : `${items.length} ${items.length === 1 ? 'regalo' : 'regalos'}`,
@@ -34,7 +37,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageView page="panel" />
-      {main && <ListScreen list={main} merged={merged === '1'} />}
+      {main && <ListScreen list={main} merged={params.merged === '1'} shared={sharedLink(params)} />}
 
       <section className="mx-auto" style={{ maxWidth: 720, marginTop: main ? 72 : 0 }}>
         <h2 className="t-sub">Listas para una ocasión</h2>
@@ -49,6 +52,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <Link href="/dashboard/amigo" className="text-btn inline-flex items-center">Sortear un amigo invisible</Link>
           {others.length > 0 && <Link href="/dashboard/merge" className="text-btn inline-flex items-center">Juntar dos listas</Link>}
         </p>
+        <InstallApp />
       </section>
     </>
   )

@@ -4,11 +4,11 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Face from '@/components/Face'
 import DrawButton from './DrawButton'
-import RevealAssignment from './RevealAssignment'
+import RemoveMember from './remove-member'
+import RevealAssignment, { type Assignment } from './RevealAssignment'
 import ShareActions from '@/components/ShareActions'
 
-type Member = { display_name: string; has_list: boolean }
-type Assignment = { display_name: string; username: string | null; slug: string | null } | null
+type Member = { id?: string | null; display_name: string; has_list: boolean }
 type GroupView = {
   id: string
   name: string
@@ -17,7 +17,7 @@ type GroupView = {
   is_owner: boolean
   is_member: boolean
   members: Member[]
-  assignment: Assignment
+  assignment: Assignment | null
 }
 
 type Props = { params: Promise<{ id: string }> }
@@ -45,7 +45,7 @@ export default async function AmigoGroupPage({ params }: Props) {
 
       {/* Result for the caller: who they gift to */}
       {group.drawn && assignment && (
-        <RevealAssignment name={assignment.display_name} username={assignment.username} slug={assignment.slug} />
+        <RevealAssignment {...assignment} />
       )}
       {group.drawn && !assignment && <p className="notice">Este grupo ya se sorteó.</p>}
 
@@ -53,7 +53,7 @@ export default async function AmigoGroupPage({ params }: Props) {
         <section>
           <h2 className="t-sub mb-4">Invitá con este link</h2>
           <ShareActions url={inviteUrl} label="Link de invitación" title={`Amigo invisible: ${group.name}`}
-            message={`Armemos el amigo invisible de ${group.name}. Entrá acá y hacé tu lista:`} />
+            message={`Armemos el amigo invisible de ${group.name}. Entrá acá, no hace falta cuenta:`} />
           {!group.is_member && (
             <p className="mt-2 text-center"><Link href={`/unirse/${group.invite_code}`} className="text-btn inline-flex items-center">Jugar yo también</Link></p>
           )}
@@ -65,9 +65,12 @@ export default async function AmigoGroupPage({ params }: Props) {
         {count === 0 ? <p className="muted">Todavía nadie.</p> : (
           <ul className="rows">
             {group.members.map((m, i) => (
-              <li key={i} className="line">
-                <Face name={m.display_name} />
-                <span className="grow">{m.display_name}{!m.has_list && <span className="muted">Le falta la lista</span>}</span>
+              <li key={m.id ?? i} className="flex flex-wrap items-center">
+                <span className="line" style={{ flex: '1 1 200px' }}>
+                  <Face name={m.display_name} />
+                  <span className="grow">{m.display_name}{!m.has_list && <span className="muted">Falta que cuente qué quiere</span>}</span>
+                </span>
+                {m.id && !group.drawn && <RemoveMember memberId={m.id} groupId={group.id} name={m.display_name} />}
               </li>
             ))}
           </ul>

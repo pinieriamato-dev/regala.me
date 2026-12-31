@@ -19,7 +19,7 @@ const getListData = cache(async (username: string, slug: string) => {
 
   const { data: list } = await supabase
     .from('wishlists')
-    .select('*, profiles!inner(username, display_name)')
+    .select('*, profiles!inner(*)')
     .eq('slug', slug)
     .eq('profiles.username', username)
     .in('privacy_level', ['public', 'link_only', 'friends'])
@@ -86,7 +86,8 @@ export default async function GifterPage({ params }: Props) {
         {intro && <p className="t-lead mt-3 mb-7">{intro}</p>}
 
         {gifts.items.length > 0 ? (
-          <GiftList list={list} gifts={gifts} ownerName={ownerName} isOwner={isOwner} />
+          <GiftList list={list} gifts={gifts} ownerName={ownerName} isOwner={isOwner}
+            opens={!!(list.is_default ? list.profiles.birthday : list.occasion_date)} signedIn={!!user} />
         ) : (
           <div className="empty mt-6">
             {isOwner ? (

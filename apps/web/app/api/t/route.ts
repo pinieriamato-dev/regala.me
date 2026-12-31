@@ -11,7 +11,7 @@ const host = z.string().max(100).regex(/^[a-z0-9.-]+$/i)
 const schema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('view'),
-    page: z.enum(['inicio', 'ejemplo', 'ocasion', 'amigo-invisible', 'sorteo', 'lista', 'alta', 'panel']),
+    page: z.enum(['inicio', 'ejemplo', 'ocasion', 'amigo-invisible', 'sorteo', 'lista', 'alta', 'panel', 'ideas']),
     list: z.string().uuid().optional(),
     detail: z.string().regex(/^[a-z-]{3,20}$/).optional(),
     from: z.string().max(60).optional(),

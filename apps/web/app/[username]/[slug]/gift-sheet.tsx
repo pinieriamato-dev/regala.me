@@ -1,8 +1,10 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { currentPrice, formatPrice, livePrice, type Item, type PaperId } from 'shared'
 import StoreLink from '@/components/StoreLink'
+import { signupHref } from '@/lib/signup-source'
 import Sheet from '@/components/Sheet'
 import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
@@ -27,6 +29,9 @@ type Props = {
   // Who is looking for someone to share it with. Empty when nobody is, or once the group is complete.
   group: Group
   canShare: boolean
+  // The owner opens the gifts once the day passes, and then sees who gave each one.
+  opens: boolean
+  signedIn: boolean
   // This browser's proof that it chose the gift, alone or in a group.
   token: string | null
   undoPending: boolean
@@ -60,7 +65,7 @@ export function storeName(url: string | null): string | null {
 }
 
 export default function GiftSheet(props: Props) {
-  const { item, state, fresh, paper, currency, ownerName, ownerView, group, canShare, token, undoPending, undoError, onUndo, onClose } = props
+  const { item, state, fresh, paper, currency, ownerName, ownerView, group, canShare, token, undoPending, undoError, opens, signedIn, demo, onUndo, onClose } = props
   const [sharing, setSharing] = useState(false)
   // Members of a complete group, told apart from someone who took it alone.
   const [grouped, setGrouped] = useState(false)
@@ -69,7 +74,7 @@ export default function GiftSheet(props: Props) {
   // Until a group has a size, one more is assumed.
   const sharers = group.size ?? names.length + 1
   const store = storeName(item.url)
-  const linkList = props.demo || ownerView ? undefined : item.wishlist_id
+  const linkList = demo || ownerView ? undefined : item.wishlist_id
 
   // Without a photo the title already says it all.
   const hasPhoto = state !== 'free' || !!item.image_url
@@ -129,13 +134,19 @@ export default function GiftSheet(props: Props) {
 
           {state === 'mine' && (
             <div role="status">
-              <p className="mt-2 mb-5 muted">Queda envuelto para el resto. {ownerName} no se entera.</p>
+              <p className="mt-2 mb-5 muted">Queda envuelto para el resto. {opens ? `${ownerName} lo abre y ve tu nombre recién cuando pase el día.` : `${ownerName} no se entera.`}</p>
               {store && <StoreLink url={item.url!} listId={linkList} className="btn is-wide">Comprarlo en {store}</StoreLink>}
               {token && canShare && <GiftGroup {...props} token={token} price={price} closed onLoaded={setGrouped} />}
               {token && !grouped && (
                 <button type="button" className="text-btn mt-1 w-full" disabled={undoPending} onClick={onUndo}>
                   {undoPending ? 'Desenvolviendo…' : 'Desenvolver, no puedo'}
                 </button>
+              )}
+              {!signedIn && (
+                <div className="notice mt-5">
+                  <p>¿Y a vos qué te gustaría que te regalen?</p>
+                  <Link href={signupHref(demo ? 'ejemplo' : `lista.${item.wishlist_id}`)} className="btn is-small is-quiet mt-3">Hacer mi lista</Link>
+                </div>
               )}
             </div>
           )}
@@ -165,7 +176,7 @@ function NameField({ name, setName, error, hint }: { name: string; setName: (v: 
   )
 }
 
-function ClaimForm({ item, demo, onClaimed }: Props) {
+function ClaimForm({ item, demo, opens, ownerName, onClaimed }: Props) {
   const { name, setName, remember } = useGifterName()
   const { state, form, pending } = useFormAction(claimItem)
 
@@ -180,14 +191,14 @@ function ClaimForm({ item, demo, onClaimed }: Props) {
   return (
     <form {...form} onSubmit={demo ? (e) => { e.preventDefault(); onClaimed('demo') } : form.onSubmit}>
       <input type="hidden" name="item_id" value={item.id} />
-      <NameField name={name} setName={setName} error={state?.error} hint="No hace falta crear una cuenta." />
+      <NameField name={name} setName={setName} error={state?.error} hint={`No hace falta crear una cuenta.${opens ? ` ${ownerName} ve tu nombre recién cuando pase el día.` : ''}`} />
       <button type="submit" className="btn is-wide mt-4" disabled={pending}>{pending ? 'Envolviendo…' : 'Lo regalo yo'}</button>
     </form>
   )
 }
 
 // Starts a shared gift or joins one.
-function JoinForm({ item, demo, ownerName, currency, price, starting = false, onJoined }: Props & { price: number | null; starting?: boolean }) {
+function JoinForm({ item, demo, opens, ownerName, currency, price, starting = false, onJoined }: Props & { price: number | null; starting?: boolean }) {
   const [size, setSize] = useState(2)
   const { name, setName, remember } = useGifterName()
   const { state, form, pending } = useFormAction(joinGift)
@@ -214,7 +225,7 @@ function JoinForm({ item, demo, ownerName, currency, price, starting = false, on
           <input type="hidden" name="size" value={size} />
         </div>
       )}
-      <NameField name={name} setName={setName} error={state?.error} hint={`Lo ven los que entran a la lista. A ${ownerName} no se lo mostramos.`} />
+      <NameField name={name} setName={setName} error={state?.error} hint={`Lo ven los que entran a la lista. ${opens ? `${ownerName} lo ve recién cuando pase el día` : `A ${ownerName} no se lo mostramos`}.`} />
       <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Anotando…' : starting ? 'Buscar con quién' : 'Sumarme'}</button>
     </form>
   )

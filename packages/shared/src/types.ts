@@ -53,6 +53,8 @@ export interface Item {
   live_price?: number | null
   live_price_at?: string | null
   live_price_checked_at?: string | null
+  // The owner opened it after the day (supabase/migrations/20270101121000_open_gifts.sql): it's no longer on the list.
+  opened_at?: string | null
   created_at: string
 }
 

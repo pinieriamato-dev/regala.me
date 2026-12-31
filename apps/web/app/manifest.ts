@@ -6,6 +6,8 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: 'regala.me',
     description: 'Compartí una lista, tus amigos eligen lo que traen, nadie llega con la misma cosa.',
     start_url: '/dashboard',
+    // Android shows the installed app when sharing a product from a store. The dashboard reads the link.
+    share_target: { action: '/dashboard', method: 'GET', enctype: 'application/x-www-form-urlencoded', params: { title: 'titulo', text: 'texto', url: 'link' } },
     scope: '/',
     display: 'standalone',
     background_color: '#FFFFFF',

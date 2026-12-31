@@ -7,6 +7,7 @@ import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
 import { getFriendships, otherSide, toFriendship } from '@/lib/friends'
 import { getTakenIds } from '@/lib/gifts'
+import { stillWanted } from '@/lib/open-gifts'
 import { profilePath, SITE_URL } from '@/lib/site'
 import { createServerSupabase } from '@/lib/supabase/server'
 import PeopleSearch from './people-search'
@@ -56,7 +57,7 @@ export default async function AmigosPage() {
   // en-CA writes YYYY-MM-DD.
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
   const friends = withStatus('friends').map(person => {
-    const gifts = lists.filter(l => l.owner_id === person.id).flatMap(l => sortGifts(l.items).map(item => ({ item, paper: paperFor(l) })))
+    const gifts = lists.filter(l => l.owner_id === person.id).flatMap(l => sortGifts(l.items.filter(stillWanted)).map(item => ({ item, paper: paperFor(l) })))
     return {
       person,
       days: daysToBirthday(person.birthday, today),

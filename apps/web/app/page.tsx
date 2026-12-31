@@ -20,9 +20,9 @@ const FAQS: { q: string; a: string; more?: { href: string; label: string } }[] =
   { q: '¿Quien me regala tiene que crear una cuenta?', a: 'No. Abre el link, elige un regalo y pone su nombre. Tampoco tiene que instalar nada.' },
   { q: '¿Tiene que ser para un cumple?', a: 'No. Tenés una lista tuya para todo el año y vas anotando lo que querés. Si un cumple o un casamiento necesita la suya, la hacés aparte.' },
   { q: '¿Puedo pedir algo que no esté en una tienda?', a: 'Sí. Escribís “una torta de chocolate” o “una planta para el balcón” y listo. La foto, el precio y el link son opcionales.' },
-  { q: '¿Puedo no enterarme de qué me van a regalar?', a: 'Sí, siempre es así. No te mostramos qué regalos eligieron ni quién. Tus invitados ven cuáles ya están envueltos, para no repetir.' },
+  { q: '¿Puedo no enterarme de qué me van a regalar?', a: 'Sí, siempre es así. No te mostramos qué regalos eligieron ni quién. Cuando pasa el día los abrís en la página y ves de quién es cada uno.' },
   { q: '¿Quién puede ver mi lista?', a: 'Vos elegís: cualquiera, solo quien tenga el link, tus amigos en regala.me o nadie más que vos.' },
-  { q: '¿Sirve para un amigo invisible?', a: 'Sí. Invitás con un link, cada uno hace su lista y sorteás. Cada persona ve solo a quién le toca regalarle.', more: { href: '/amigo-invisible', label: 'Cómo es el sorteo' } },
+  { q: '¿Sirve para un amigo invisible?', a: 'Sí. Invitás con un link, cada uno cuenta qué le gustaría y sorteás. Cada persona ve solo a quién le toca regalarle, y no necesita cuenta para jugar.', more: { href: '/amigo-invisible', label: 'Cómo es el sorteo' } },
   { q: '¿Cuánto cuesta?', a: 'Hoy es gratis.' },
   { q: '¿Anda fuera de Argentina?', a: 'Sí. Podés poner los precios en pesos argentinos, uruguayos, chilenos, colombianos y mexicanos, reales, soles o dólares.' },
 ]
@@ -67,7 +67,7 @@ export default async function HomePage({ searchParams }: HomeProps) {
           <div>
             <h1 className="t-hero">Que no te regalen dos veces lo mismo</h1>
             <p className="t-lead mt-5 mb-7" style={{ maxWidth: '30em' }}>
-              Hacé tu lista y pasá el link. Cuando alguien elige un regalo, queda envuelto para el resto.
+              Hacé tu lista y pasá el link. Cuando alguien elige un regalo, queda envuelto para el resto. Nadie más que vos necesita una cuenta.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <Link href={signupHref('inicio')} className="btn is-big">Hacer mi lista</Link>
@@ -122,6 +122,10 @@ export default async function HomePage({ searchParams }: HomeProps) {
           </div>
           <p className="mt-10 text-center"><Link href={signupHref('inicio')} className="btn is-big">Hacer mi lista</Link></p>
         </section>
+        <footer className="section flex flex-wrap justify-center gap-x-6">
+          <Link href="/ideas" className="text-btn inline-flex items-center">Ideas para regalar</Link>
+          <Link href="/privacidad" className="text-btn inline-flex items-center">Privacidad</Link>
+        </footer>
       </main>
     </>
   )
