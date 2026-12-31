@@ -10,7 +10,8 @@ import ListTile from '@/components/ListTile'
 import { friendshipWith } from '@/lib/friends'
 import { getGifts, giftsSummary } from '@/lib/gifts'
 import { decodeParam } from '@/lib/params'
-import { profilePath, SITE_URL } from '@/lib/site'
+import { CANONICAL_URL, openGraph, profilePath } from '@/lib/site'
+import { signupHref } from '@/lib/signup-source'
 import { createServerSupabase } from '@/lib/supabase/server'
 import GiftList from './gift-list'
 
@@ -59,9 +60,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title,
     description,
-    alternates: { canonical: `${SITE_URL}${profilePath(username)}` },
+    alternates: { canonical: `${CANONICAL_URL}${profilePath(username)}` },
     robots: !person.main && person.others.length === 0 ? { index: false, follow: false } : undefined,
-    openGraph: { title, description, siteName: 'regala.me' },
+    openGraph: openGraph(title, description),
   }
 }
 
@@ -105,7 +106,7 @@ export default async function PersonPage({ params }: Props) {
             </div>
           </div>
           {friendship && <FriendButton key={friendship.status} personId={profile.id} name={name} friendship={friendship} />}
-          {!user && <Link href={`/auth?mode=signup&next=${encodeURIComponent(profilePath(username))}`} className="btn is-small is-quiet">Agregar a mis amigos</Link>}
+          {!user && <Link href={signupHref('amigos', profilePath(username))} className="btn is-small is-quiet">Agregar a mis amigos</Link>}
         </div>
         {profile.bio && <p className="t-lead mt-6" style={{ maxWidth: '34em' }}>{profile.bio}</p>}
 
@@ -141,7 +142,7 @@ export default async function PersonPage({ params }: Props) {
           )
         )}
 
-        {!user && <p className="mt-14 muted">¿Se viene el tuyo? <Link href="/auth?mode=signup" className="link text-ink">Hacé tu lista en regala.me</Link></p>}
+        {!user && <p className="mt-14 muted">¿Se viene el tuyo? <Link href={signupHref(main ? `lista.${main.id}` : 'lista')} className="link text-ink">Hacé tu lista en regala.me</Link></p>}
       </main>
     </>
   )

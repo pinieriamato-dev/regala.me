@@ -4,6 +4,7 @@ import { createServerSupabase } from '@/lib/supabase/server'
 import { safeNext } from '@/lib/safe-next'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
+import { trackSignIn, trackSignupSent } from '@/lib/analytics'
 import { authErrorMessage } from '@/lib/auth-errors'
 
 type AuthState = { error?: string; success?: string } | null
@@ -74,6 +75,7 @@ export async function handleAuth(_prevState: AuthState, formData: FormData): Pro
       },
     })
     if (error) return { error: authErrorMessage(error) }
+    await trackSignupSent()
     return { success: '¡Cuenta creada! Revisá tu email para confirmar tu dirección.' }
   }
 
@@ -93,6 +95,7 @@ export async function handleAuth(_prevState: AuthState, formData: FormData): Pro
     await supabase.auth.signOut()
     return { error: 'Todavía no confirmaste tu mail. Buscá el link que te mandamos.' }
   }
+  await trackSignIn(data.user)
   redirect(next)
 }
 

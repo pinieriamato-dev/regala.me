@@ -3,10 +3,10 @@ import { cache } from 'react'
 import Link from 'next/link'
 import { occasionDay, paperFor, publicTitle } from 'shared'
 import AppBar from '@/components/AppBar'
-import TrackedLink from '@/components/TrackedLink'
 import { getGifts, giftsSummary } from '@/lib/gifts'
 import { decodeParam } from '@/lib/params'
-import { listPath, profilePath, SITE_URL } from '@/lib/site'
+import { CANONICAL_URL, listPath, openGraph, profilePath } from '@/lib/site'
+import { signupHref } from '@/lib/signup-source'
 import { createServerSupabase } from '@/lib/supabase/server'
 import GiftList from '../gift-list'
 
@@ -42,15 +42,11 @@ export async function generateMetadata({ params }: Props) {
   return {
     title: `${heading} | regala.me`,
     description,
-    alternates: { canonical: `${SITE_URL}${listPath(username, list)}` },
+    alternates: { canonical: `${CANONICAL_URL}${listPath(username, list)}` },
     // link_only lists are reachable by URL but must not show up in search engines, and empty lists
     // (every account is born with one) have nothing to index.
     robots: list.privacy_level !== 'public' || gifts.items.length === 0 ? { index: false, follow: false } : undefined,
-    openGraph: {
-      title: `${heading} | regala.me`,
-      description,
-      siteName: 'regala.me',
-    },
+    openGraph: openGraph(`${heading} | regala.me`, description),
   }
 }
 
@@ -112,9 +108,9 @@ export default async function GifterPage({ params }: Props) {
         {!user && (
           <p className="mt-4 muted">
             ¿Se viene el tuyo?{' '}
-            <TrackedLink href="/auth?mode=signup" listId={list.id} event="signup_from_gifter_footer" className="link text-ink">
+            <Link href={signupHref(`lista.${list.id}`)} className="link text-ink">
               Hacé tu lista en regala.me
-            </TrackedLink>
+            </Link>
           </p>
         )}
       </main>

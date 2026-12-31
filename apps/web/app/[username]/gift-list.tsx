@@ -1,13 +1,13 @@
 import { after } from 'next/server'
 import { paperFor } from 'shared'
-import { trackEvent } from '@/lib/analytics'
+import PageView from '@/components/PageView'
 import type { Gifts } from '@/lib/gifts'
 import { refreshLivePrices } from '@/lib/live-prices'
 import GifterItems from './[slug]/gifter-items'
 import ClaimsRealtime from './[slug]/claims-realtime'
 
 type Props = {
-  list: { id: string; currency: string | null; privacy_level: string; paper?: string | null; occasion?: string | null }
+  list: { id: string; currency: string | null; paper?: string | null; occasion?: string | null }
   gifts: Gifts
   ownerName: string | null
   isOwner: boolean
@@ -17,13 +17,12 @@ type Props = {
 export default function GiftList({ list, gifts: { items, taken, groups, canShare }, ownerName, isOwner }: Props) {
   const currency = list.currency ?? 'ARS'
 
-  trackEvent('list_viewed', `list:${list.id}`, { privacy_level: list.privacy_level, item_count: items.length })
-
   // After the response is sent: nobody waits for the stores.
   after(() => refreshLivePrices(items, currency))
 
   return (
     <>
+      {!isOwner && <PageView page="lista" list={list.id} />}
       <ClaimsRealtime
         enabled={!isOwner}
         itemIds={items.map(i => i.id)}

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { unstable_rethrow } from 'next/navigation'
-import { trackLinkClick } from '@/app/track-actions'
+import { trackShared } from '@/app/track-actions'
 import { deleteWishlist, updatePrivacy, updateWishlist } from '@/app/dashboard/actions'
 import ConfirmButton from '@/components/ConfirmButton'
 import PrivacyFields from '@/components/PrivacyFields'
@@ -87,7 +87,7 @@ export function ShareSheet({ list, url, path, onSaved, onClose }: { list: ListIn
         <>
           {list.privacy === 'friends' && <p className="mb-4 muted">Solo la abren tus amigos, entrando con su cuenta de regala.me.</p>}
           <ShareActions url={url} title={list.title} message="Hola, esta es mi lista de regalos. Elegí uno y queda envuelto para el resto:"
-            onShare={() => { trackLinkClick('list_shared', list.id).catch(() => {}) }} />
+            onShare={() => { trackShared(list.id).catch(() => {}) }} />
           <p className="mt-3 text-center"><a href={path} target="_blank" rel="noopener noreferrer" className="text-btn inline-flex items-center">Ver cómo la ven</a></p>
         </>
       )}

@@ -1,6 +1,10 @@
 import type { Metadata, Viewport } from 'next'
 import { Gabarito } from 'next/font/google'
+import { CANONICAL_URL, openGraph } from '@/lib/site'
 import './globals.css'
+
+const title = 'Lista de regalos online, sin repetidos | regala.me'
+const description = 'Hacé tu lista con links de cualquier tienda y pasala. Quien te regala elige sin crear una cuenta, y lo que ya eligieron queda envuelto para el resto.'
 
 const gabarito = Gabarito({
   subsets: ['latin'],
@@ -11,13 +15,10 @@ const gabarito = Gabarito({
 export const viewport: Viewport = { themeColor: '#ffffff' }
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://regala.me'),
-  title: 'regala.me: que no te regalen dos veces lo mismo',
-  description: 'Pegá links de lo que querés y pasá tu lista. Cuando alguien elige un regalo, queda envuelto para el resto.',
-  openGraph: {
-    siteName: 'regala.me',
-    type: 'website',
-  },
+  metadataBase: new URL(CANONICAL_URL),
+  title,
+  description,
+  openGraph: openGraph(title, description),
   twitter: {
     card: 'summary_large_image',
   },
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={gabarito.variable}>
+    <html lang="es-AR" className={gabarito.variable}>
       <body>
         <a href="#main" className="skip">Saltar al contenido</a>
         {children}

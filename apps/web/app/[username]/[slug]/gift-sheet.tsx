@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { currentPrice, formatPrice, livePrice, type Item, type PaperId } from 'shared'
+import StoreLink from '@/components/StoreLink'
 import Sheet from '@/components/Sheet'
 import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
@@ -68,6 +69,7 @@ export default function GiftSheet(props: Props) {
   // Until a group has a size, one more is assumed.
   const sharers = group.size ?? names.length + 1
   const store = storeName(item.url)
+  const linkList = props.demo || ownerView ? undefined : item.wishlist_id
 
   // Without a photo the title already says it all.
   const hasPhoto = state !== 'free' || !!item.image_url
@@ -89,7 +91,7 @@ export default function GiftSheet(props: Props) {
                 <p className="mt-1 muted">
                   {price && <>{livePrice(item) === null && 'Unos '}${formatPrice(price, currency)}{currency !== 'ARS' && ` ${currency}`}</>}
                   {price && store && ' en '}
-                  {store && <a href={item.url!} target="_blank" rel="noopener noreferrer" className="link">{store}</a>}
+                  {store && <StoreLink url={item.url!} listId={linkList} className="link">{store}</StoreLink>}
                 </p>
               )}
               {item.description && <p className="mt-3">{item.description}</p>}
@@ -128,7 +130,7 @@ export default function GiftSheet(props: Props) {
           {state === 'mine' && (
             <div role="status">
               <p className="mt-2 mb-5 muted">Queda envuelto para el resto. {ownerName} no se entera.</p>
-              {store && <a href={item.url!} target="_blank" rel="noopener noreferrer" className="btn is-wide">Comprarlo en {store}</a>}
+              {store && <StoreLink url={item.url!} listId={linkList} className="btn is-wide">Comprarlo en {store}</StoreLink>}
               {token && canShare && <GiftGroup {...props} token={token} price={price} closed onLoaded={setGrouped} />}
               {token && !grouped && (
                 <button type="button" className="text-btn mt-1 w-full" disabled={undoPending} onClick={onUndo}>

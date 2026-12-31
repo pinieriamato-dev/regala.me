@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { loosePattern, matchesPerson, personQuery } from 'shared'
 import { friendshipWith, getFriendships, NOT_FRIENDS, otherSide, toFriendship, type Friendship } from '@/lib/friends'
+import { trackEvent } from '@/lib/analytics'
 import { createServerSupabase } from '@/lib/supabase/server'
 
 const idSchema = z.string().uuid()
@@ -37,6 +38,7 @@ export async function sendFriendRequest(personId: string): Promise<FriendResult>
     const { error } = await supabase.from('friendships').insert({ requester_id: user.id, addressee_id: parsed.data })
     // 23505: both sides asked at the same moment. The row that got in is read below.
     if (error && error.code !== '23505') return failed
+    trackEvent('friend_requested', user.id)
   }
   refresh()
   return { friendship: await friendshipWith(supabase, user.id, parsed.data) }
@@ -46,10 +48,11 @@ export async function acceptFriendRequest(friendshipId: string): Promise<FriendR
   const failed = { error: 'No se pudo aceptar. Puede que haya cancelado el pedido.' }
   const parsed = idSchema.safeParse(friendshipId)
   if (!parsed.success) return failed
-  const { supabase } = await requireUser()
+  const { supabase, user } = await requireUser()
   // RLS only lets the addressee update, so this is a no-op for anyone else.
   const { data, error } = await supabase.from('friendships').update({ status: 'accepted' }).eq('id', parsed.data).select('id')
   if (error || !data?.length) return failed
+  trackEvent('friend_accepted', user.id)
   refresh()
   return { friendship: { id: parsed.data, status: 'friends' } }
 }

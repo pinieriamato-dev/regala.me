@@ -28,14 +28,19 @@ function titleSize(title: string) {
   if (title.length <= 12) return 116
   if (title.length <= 20) return 100
   if (title.length <= 32) return 88
-  return 64
+  return title.length <= 42 ? 80 : 64
 }
 
-// The preview a chat shows for a list: its paper, with the name on the tag.
-export async function listPreview({ title, paper, count }: { title: string; paper: PaperId; count: number | null }) {
-  const font = await loadFont()
-  // The guest page counts what is left. A preview is cached by chat apps, so it only says how many there are.
+// The preview a chat shows for a list. The guest page counts what is left. A preview is cached by chat apps,
+// so it only says how many there are.
+export function listPreview({ title, paper, count }: { title: string; paper: PaperId; count: number | null }) {
   const gifts = count ? `${count} ${count === 1 ? 'regalo' : 'regalos'}` : 'Lista de regalos'
+  return preview({ title, paper, note: `${gifts} en regala.me` })
+}
+
+// A sheet of paper with a tag on it.
+export async function preview({ title, paper, note }: { title: string; paper: PaperId; note: string }) {
+  const font = await loadFont()
 
   return new ImageResponse(
     (
@@ -48,7 +53,7 @@ export async function listPreview({ title, paper, count }: { title: string; pape
           maxWidth: 960, padding: '44px 64px 48px', borderRadius: 36, background: '#fff', color: '#1B1722',
         }}>
           <div style={{ display: 'flex', fontSize: titleSize(title), lineHeight: 1, letterSpacing: -3, textAlign: 'center' }}>{title}</div>
-          <div style={{ display: 'flex', marginTop: 24, fontSize: 38, color: '#5E586B' }}>{`${gifts} en regala.me`}</div>
+          <div style={{ display: 'flex', marginTop: 24, fontSize: 38, color: '#5E586B' }}>{note}</div>
         </div>
       </div>
     ),

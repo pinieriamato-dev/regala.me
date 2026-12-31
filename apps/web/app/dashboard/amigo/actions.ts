@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSlug } from 'shared'
 import { z } from 'zod'
+import { trackEvent } from '@/lib/analytics'
 import { AMIGO_LIST_TITLE_PREFIX } from '@/lib/amigo'
 
 const groupNameSchema = z.string().trim().min(1, 'Ponele un nombre al grupo.').max(80, 'El nombre es muy largo.')
@@ -32,6 +33,7 @@ export async function createAmigoGroup(_prevState: AmigoResult, formData: FormDa
   const { data, error } = await supabase.rpc('sa_create_group', { p_name: parsed.data })
   if (error || !data) return { error: friendlyError(error?.message) }
 
+  trackEvent('draw_created', user.id)
   revalidatePath('/dashboard/amigo')
   return { redirectTo: `/dashboard/amigo/${(data as { id: string }).id}` }
 }
@@ -55,6 +57,7 @@ export async function joinAmigoGroup(_prevState: AmigoResult, formData: FormData
   })
   if (error || !groupId) return { error: friendlyError(error?.message) }
 
+  trackEvent('draw_joined', user.id)
   revalidatePath('/dashboard')
   revalidatePath('/dashboard/amigo')
   return { redirectTo: `/dashboard/amigo/${groupId}` }
@@ -69,6 +72,7 @@ export async function drawAmigoGroup(_prevState: AmigoResult, formData: FormData
   const { error } = await supabase.rpc('sa_draw', { p_group_id: groupId })
   if (error) return { error: friendlyError(error.message) }
 
+  trackEvent('draw_done', user.id)
   revalidatePath(`/dashboard/amigo/${groupId}`)
   return null
 }
