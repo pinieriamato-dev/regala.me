@@ -1,4 +1,5 @@
 import { createServerSupabase } from '@/lib/supabase/server'
+import { trackSignIn } from '@/lib/analytics'
 import { NextRequest, NextResponse } from 'next/server'
 import type { EmailOtpType } from '@supabase/supabase-js'
 
@@ -19,16 +20,18 @@ export async function GET(request: NextRequest) {
   const supabase = await createServerSupabase()
 
   if (token_hash && type) {
-    const { error } = await supabase.auth.verifyOtp({ token_hash, type })
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash, type })
     if (!error) {
+      if (data.user) await trackSignIn(data.user)
       const destination = type === 'recovery' ? '/auth/reset-password' : next
       return NextResponse.redirect(`${origin}${destination}`)
     }
   }
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code)
     if (!error) {
+      if (data.user) await trackSignIn(data.user)
       return NextResponse.redirect(`${origin}${next}`)
     }
     // PKCE links only complete in the browser that started the flow. Opened on

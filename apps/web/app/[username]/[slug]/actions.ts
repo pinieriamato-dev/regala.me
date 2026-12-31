@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { headers } from 'next/headers'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { z } from 'zod'
-import { trackEvent } from '@/lib/analytics'
+import { trackVisitor } from '@/lib/analytics'
 
 type ClaimState = { error?: string; success?: boolean; releaseToken?: string | null } | null
 type GroupState = { error?: string; success?: boolean; releaseToken?: string } | null
@@ -63,6 +63,12 @@ function claimError(error: { code?: string; message: string }): string {
   return NOT_SAVED
 }
 
+// A gift somebody wanted to give and couldn't. Known reasons keep their name; the rest is something broken.
+function trackClaimFailed(wishlistId: string, error: { code?: string; message?: string }) {
+  const known = /^[a-z_]{3,30}$/.test(error.message ?? '')
+  return trackVisitor('claim_failed', { wishlist_id: wishlistId, reason: (known ? error.message : error.code) ?? null })
+}
+
 async function requestIp(): Promise<string> {
   const h = await headers()
   return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown'
@@ -118,10 +124,12 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
     }))
   }
 
-  if (error) return { error: claimError(error) }
+  if (error) {
+    await trackClaimFailed(item.wishlist_id, error)
+    return { error: claimError(error) }
+  }
 
-  // Gifters are anonymous, so events group by list rather than by person.
-  trackEvent('item_claimed', `list:${item.wishlist_id}`, { wishlist_id: item.wishlist_id })
+  await trackVisitor('item_claimed', { wishlist_id: item.wishlist_id })
 
   return { success: true, releaseToken: tokenSaved ? releaseToken : null }
 }
@@ -161,9 +169,12 @@ export async function joinGift(_prevState: GroupState, formData: FormData): Prom
     group_size: size.success ? size.data : null,
     release_token_hash: hashReleaseToken(releaseToken),
   })
-  if (error) return { error: claimError(error) }
+  if (error) {
+    await trackClaimFailed(item.wishlist_id, error)
+    return { error: claimError(error) }
+  }
 
-  trackEvent('gift_group_joined', `list:${item.wishlist_id}`, { wishlist_id: item.wishlist_id })
+  await trackVisitor(size.success ? 'gift_group_started' : 'gift_group_joined', { wishlist_id: item.wishlist_id })
   return { success: true, releaseToken }
 }
 
@@ -198,5 +209,6 @@ export async function releaseClaim(itemId: string, token: string): Promise<{ err
   })
 
   if (error || !released) return { error: 'No se pudo desenvolver. Puede que ya esté libre.' }
+  await trackVisitor('gift_released')
   return {}
 }

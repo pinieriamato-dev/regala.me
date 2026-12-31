@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import { occasionDay } from 'shared'
 import { createServerSupabase } from '@/lib/supabase/server'
 import ListTile from '@/components/ListTile'
+import PageView from '@/components/PageView'
 import ListScreen from './[id]/list-screen'
 
 // Home: the person's one general list, open and ready to edit. Lists for an occasion are an extra below it.
@@ -32,6 +33,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <PageView page="panel" />
       {main && <ListScreen list={main} merged={merged === '1'} />}
 
       <section className="mx-auto" style={{ maxWidth: 720, marginTop: main ? 72 : 0 }}>

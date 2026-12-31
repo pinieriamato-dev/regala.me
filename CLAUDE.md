@@ -366,6 +366,24 @@ item fields.
 
 ---
 
+## 11b. Analytics & search
+
+**PostHog over HTTP** (`lib/posthog.ts`), no SDK and no script in the browser. Silent without `POSTHOG_KEY`; previews don't have it.
+- Signed in: `trackEvent(event, userId, props)`. No account: `await trackVisitor(event, props)`, a hash that changes daily, no cookie, bots left out.
+- What only the browser sees goes through `<PageView>` / `beacon()` → `POST /api/t`, which accepts fixed shapes only. A new page needs its name in that schema.
+- Never send names, mails, usernames, list titles or full links. `scrub()` cleans error texts.
+- **The viral loop**: `list_viewed` → `item_claimed` → `signup_viewed` → `signup_sent` (source `lista`) → `signed_up` (source `lista`).
+  Build every sign-up link with `signupHref(source)`: it carries `?from=`, kept in the `regalame_from` cookie until the account is confirmed.
+- Also: `store_clicked`, `claim_failed`, `gift_released`, `gift_group_started/joined`, `link_extracted`/`link_failed` (by store), `list_created`,
+  `item_added`, `list_shared`, `friend_requested/accepted`, `draw_created/joined/done`, `dashboard_viewed`, `page_viewed`.
+- `instrumentation.ts` and the error screens send `$exception`.
+
+**Search**: canonicals, sitemap and structured data use `CANONICAL_URL` (www; the apex redirects). `SITE_URL` is only for links people share.
+Guides (`/regalos-para/*`, `/amigo-invisible`) share `GuidePage`. `JsonLd` may only repeat text visible on the page.
+`public/llms.txt` describes the product for assistants: update it when what it says changes.
+
+---
+
 ## 12. Roadmap & Backlog
 
 The backlog lives in **`ROADMAP.md`** (status, priority, owner — "Claude" for code, "Gian" for dashboard/account tasks).
@@ -380,7 +398,7 @@ Don't edit it in feature PRs: every PR touching it causes merge conflicts. Updat
 - **Vercel**: live at **www.regala.me** (apex redirects to www). Project `regala-me` in team "Pinieri Amato Dev";
   every push to a branch gets a preview deployment (protected — use the Vercel MCP `get_access_to_vercel_url`
   to open it). Functions run in `gru1` (São Paulo, next to the DB) via `apps/web/vercel.json`.
-- **Analytics / error tracking**: none yet (Vercel Web Analytics off) — on the roadmap.
+- **Analytics / error tracking**: PostHog, sent from the server. See §11b.
 - **Expo EAS**: Not yet configured. Mobile is paused; the web (mobile-first) is the focus.
 - Always post the dollar cost explicitly before any `confirm_cost` call on infrastructure changes
 

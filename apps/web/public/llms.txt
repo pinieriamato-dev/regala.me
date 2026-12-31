@@ -1,0 +1,21 @@
+# regala.me
+
+> Listas de regalos en español, hechas en Argentina. Cada persona arma su lista con cosas de cualquier tienda y pasa un link. Quien regala elige sin crear una cuenta, y lo elegido queda envuelto para el resto, así nadie repite.
+
+- Se pega el link de un producto y se cargan la foto, el nombre y el precio. También se puede escribir algo que no está en ninguna tienda.
+- Quien regala no se registra ni instala nada: abre el link, elige y pone su nombre.
+- La persona que recibe no ve qué regalos eligieron ni quién.
+- Un regalo caro se puede hacer entre varios (de 2 a 20 personas).
+- regala.me no vende productos ni cobra comisión. Hoy es gratis.
+- Cada lista puede verla cualquiera, quien tenga el link, los amigos o solo su dueño.
+
+## Páginas
+
+- [Inicio y preguntas frecuentes](https://www.regala.me/)
+- [Una lista de ejemplo](https://www.regala.me/ejemplo)
+- [Amigo invisible](https://www.regala.me/amigo-invisible)
+- [Cumpleaños](https://www.regala.me/regalos-para/cumpleanos)
+- [Baby shower](https://www.regala.me/regalos-para/baby-shower)
+- [Casamiento](https://www.regala.me/regalos-para/casamiento)
+- [Quince años](https://www.regala.me/regalos-para/quince)
+- [Graduación](https://www.regala.me/regalos-para/graduacion)

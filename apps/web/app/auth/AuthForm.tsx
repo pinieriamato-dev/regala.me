@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { handleAuth, requestPasswordReset } from './actions'
 import HCaptcha from '@hcaptcha/react-hcaptcha'
+import PageView from '@/components/PageView'
 import Entry from '@/components/Entry'
 import { Field } from '@/components/Field'
 import { useFormAction } from '@/lib/use-form-action'
@@ -100,6 +101,7 @@ export default function AuthForm({ siteKey }: AuthFormProps) {
   const signup = mode === 'signup'
   return (
     <Entry>
+      {signup && <PageView page="alta" />}
       <h1 className="t-title mb-7">{signup ? 'Hacé tu lista' : 'Entrá a tus listas'}</h1>
 
       <button type="button" className="btn is-quiet is-wide" onClick={handleGoogleAuth} disabled={googlePending}>

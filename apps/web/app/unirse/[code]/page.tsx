@@ -3,10 +3,14 @@ import { decodeParam } from '@/lib/params'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Entry from '@/components/Entry'
+import PageView from '@/components/PageView'
+import { signupHref } from '@/lib/signup-source'
 import JoinForm from './JoinForm'
 
 // Invite page for the amigo invisible draw. Reads the code per request, never prerendered.
 export const dynamic = 'force-dynamic'
+
+export const metadata = { title: 'Amigo invisible | regala.me', robots: { index: false } }
 
 type Props = { params: Promise<{ code: string }> }
 
@@ -27,13 +31,14 @@ export default async function JoinAmigoPage({ params }: Props) {
   )
 
   if (!user) {
-    const next = encodeURIComponent(`/unirse/${encodeURIComponent(code)}`)
+    const next = `/unirse/${encodeURIComponent(code)}`
     return shell('Te invitaron a un amigo invisible', (
       <>
+        <PageView page="sorteo" />
         <p className="t-lead mt-4 mb-7">Entrá con tu cuenta y te traemos de vuelta acá. Si no tenés, la hacés en un minuto.</p>
         <div className="grid gap-3">
-          <Link href={`/auth?mode=signup&next=${next}`} className="btn">Crear mi cuenta</Link>
-          <Link href={`/auth?next=${next}`} className="btn is-quiet">Ya tengo cuenta</Link>
+          <Link href={signupHref('sorteo', next)} className="btn">Crear mi cuenta</Link>
+          <Link href={`/auth?next=${encodeURIComponent(next)}`} className="btn is-quiet">Ya tengo cuenta</Link>
         </div>
       </>
     ))
