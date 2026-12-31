@@ -23,6 +23,8 @@ type Props = {
   // Item id → who is looking for someone to share it with.
   groups: Record<string, Group>
   canShare: boolean
+  opens?: boolean
+  signedIn?: boolean
   demo?: boolean
 }
 
@@ -44,7 +46,7 @@ function without<T>(record: Record<string, T>, id: string): Record<string, T> {
   return next
 }
 
-export default function GifterItems({ items, claimedIds, currency, paper, ownerName, ownerView, groups: serverGroups, canShare, demo = false }: Props) {
+export default function GifterItems({ items, claimedIds, currency, paper, ownerName, ownerView, groups: serverGroups, canShare, opens = false, signedIn = false, demo = false }: Props) {
   const [claimed, setClaimed] = useState<Set<string>>(() => new Set(claimedIds))
   // Gifts this browser took → undo token (null when it can't be undone).
   const [mine, setMine] = useState<Record<string, string | null>>({})
@@ -197,6 +199,8 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
           ownerView={ownerView}
           group={groups[open.id] ?? NOBODY}
           canShare={canShare}
+          opens={opens}
+          signedIn={signedIn}
           token={mine[open.id] ?? null}
           undoPending={undoPending}
           undoError={undoError}

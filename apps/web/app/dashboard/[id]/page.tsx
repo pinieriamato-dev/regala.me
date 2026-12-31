@@ -17,7 +17,7 @@ export default async function ListDetailPage({ params, searchParams }: Props) {
   const { data: list } = await supabase
     .from('wishlists')
     // Every column: `paper` may not exist yet, and naming it would fail the whole query.
-    .select('*, profiles!inner(username)')
+    .select('*, profiles!inner(*)')
     .eq('id', id)
     .eq('owner_id', user.id)
     .single()
