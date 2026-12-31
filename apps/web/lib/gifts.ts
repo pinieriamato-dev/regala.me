@@ -2,10 +2,12 @@ import { sortGifts, type Item } from 'shared'
 import type { createServerSupabase } from '@/lib/supabase/server'
 
 type Client = Awaited<ReturnType<typeof createServerSupabase>>
+// People looking for others to share a gift with, and how many they want to be (null: no limit).
+export type Group = { names: string[]; size: number | null }
 type States = {
   taken: string[]
   // Item id → who is looking for someone to share it with.
-  groups: Record<string, string[]>
+  groups: Record<string, Group>
   // False until supabase/migrations/20261231120000_hidden_claims_shared_gifts.sql is applied.
   canShare: boolean
 }
@@ -22,9 +24,9 @@ async function getStates(supabase: Client, itemIds: string[]): Promise<States> {
     const rows = (old ?? []) as { item_id: string; is_group_gift: boolean }[]
     return { taken: rows.filter(r => !r.is_group_gift).map(r => r.item_id), groups: {}, canShare: false }
   }
-  for (const row of data as { item_id: string; taken: boolean; names: string[] }[]) {
+  for (const row of data as { item_id: string; taken: boolean; names: string[]; size: number | null }[]) {
     if (row.taken) states.taken.push(row.item_id)
-    else if (row.names.length > 0) states.groups[row.item_id] = row.names
+    else if (row.names.length > 0) states.groups[row.item_id] = { names: row.names, size: row.size }
   }
   return states
 }

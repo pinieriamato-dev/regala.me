@@ -6,6 +6,7 @@ import Sheet from '@/components/Sheet'
 import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
 import { Field } from '@/components/Field'
+import type { Group } from '@/lib/gifts'
 import { claimItem, joinGift } from './actions'
 import GiftGroup from './gift-group'
 import { useFormAction } from '@/lib/use-form-action'
@@ -23,7 +24,7 @@ type Props = {
   // The owner opened their own list: they look, they don't choose.
   ownerView: boolean
   // Who is looking for someone to share it with. Empty when nobody is, or once the group is complete.
-  names: string[]
+  group: Group
   canShare: boolean
   // This browser's proof that it chose the gift, alone or in a group.
   token: string | null
@@ -32,19 +33,24 @@ type Props = {
   // Example list: nothing is sent to the server.
   demo: boolean
   onClaimed: (token: string | null) => void
-  onJoined: (token: string, name: string) => void
+  onJoined: (token: string, name: string, size: number) => void
   onClosed: (closed: boolean, names: string[]) => void
   onForget: () => void
   onUndo: () => void
   onClose: () => void
 }
 
+// Same as the check_claim trigger.
+const MAX_GROUP = 20
 const NAME_KEY = 'regalame:name'
 
 const and = new Intl.ListFormat('es', { type: 'conjunction' })
-export const lookingFor = (names: string[]) =>
-  names.length === 1 ? `${names[0]} busca con quién compartirlo`
-    : `${and.format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} más`] : names)} buscan a alguien más`
+export function lookingFor({ names, size }: Group): string {
+  const missing = size ? size - names.length : 1
+  const who = and.format(names.length > 3 ? [...names.slice(0, 2), `otros ${names.length - 2}`] : names)
+  if (names.length === 1) return missing > 1 ? `${who} busca a ${missing} más` : `${who} busca con quién compartirlo`
+  return `${who} buscan a ${missing > 1 ? missing : 'alguien'} más`
+}
 
 export function storeName(url: string | null): string | null {
   if (!url || !/^https?:\/\//i.test(url)) return null
@@ -53,11 +59,14 @@ export function storeName(url: string | null): string | null {
 }
 
 export default function GiftSheet(props: Props) {
-  const { item, state, fresh, paper, currency, ownerName, ownerView, names, canShare, token, undoPending, undoError, onUndo, onClose } = props
+  const { item, state, fresh, paper, currency, ownerName, ownerView, group, canShare, token, undoPending, undoError, onUndo, onClose } = props
   const [sharing, setSharing] = useState(false)
   // Members of a complete group, told apart from someone who took it alone.
   const [grouped, setGrouped] = useState(false)
+  const { names } = group
   const price = currentPrice(item)
+  // Until a group has a size, one more is assumed.
+  const sharers = group.size ?? names.length + 1
   const store = storeName(item.url)
 
   // Without a photo the title already says it all.
@@ -94,13 +103,13 @@ export default function GiftSheet(props: Props) {
                   ) : names.length > 0 ? (
                     <>
                       <p className="mb-5">
-                        {lookingFor(names)}.
-                        {price && ` Entre ${names.length + 1} son $${formatPrice(Math.ceil(price / (names.length + 1)), currency)} cada uno.`}
+                        {lookingFor(group)}.
+                        {price && ` Entre ${sharers} son $${formatPrice(Math.ceil(price / sharers), currency)} cada uno.`}
                       </p>
-                      <JoinForm {...props} button="Sumarme" />
+                      <JoinForm {...props} price={price} />
                     </>
                   ) : sharing ? (
-                    <JoinForm {...props} button="Buscar con quién" />
+                    <JoinForm {...props} price={price} starting />
                   ) : (
                     <ClaimForm {...props} />
                   )}
@@ -176,22 +185,35 @@ function ClaimForm({ item, demo, onClaimed }: Props) {
 }
 
 // Starts a shared gift or joins one.
-function JoinForm({ item, demo, ownerName, button, onJoined }: Props & { button: string }) {
+function JoinForm({ item, demo, ownerName, currency, price, starting = false, onJoined }: Props & { price: number | null; starting?: boolean }) {
+  const [size, setSize] = useState(2)
   const { name, setName, remember } = useGifterName()
   const { state, form, pending } = useFormAction(joinGift)
 
   useEffect(() => {
     if (!state?.success || !state.releaseToken) return
     remember()
-    onJoined(state.releaseToken, name.trim())
+    onJoined(state.releaseToken, name.trim(), size)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
 
   return (
-    <form className="grid gap-4" {...form} onSubmit={demo ? (e) => { e.preventDefault(); onJoined('demo', name.trim()) } : form.onSubmit}>
+    <form className="grid gap-4" {...form} onSubmit={demo ? (e) => { e.preventDefault(); onJoined('demo', name.trim(), size) } : form.onSubmit}>
       <input type="hidden" name="item_id" value={item.id} />
+      {starting && (
+        <div role="group" aria-label="Entre cuántos">
+          <span className="label">Entre cuántos</span>
+          <div className="stepper">
+            <button type="button" className="btn is-quiet" aria-label="Uno menos" disabled={size <= 2} onClick={() => setSize(n => n - 1)}>−</button>
+            <output aria-live="polite">{size}</output>
+            <button type="button" className="btn is-quiet" aria-label="Uno más" disabled={size >= MAX_GROUP} onClick={() => setSize(n => n + 1)}>+</button>
+            {price && <span className="muted">${formatPrice(Math.ceil(price / size), currency)} cada uno</span>}
+          </div>
+          <input type="hidden" name="size" value={size} />
+        </div>
+      )}
       <NameField name={name} setName={setName} error={state?.error} hint={`Lo ven los que entran a la lista. A ${ownerName} no se lo mostramos.`} />
-      <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Anotando…' : button}</button>
+      <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Anotando…' : starting ? 'Buscar con quién' : 'Sumarme'}</button>
     </form>
   )
 }

@@ -6,6 +6,7 @@ import { currentPrice, formatPrice, isFavourite, type Item, type PaperId } from 
 import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
 import { useSettle } from '@/lib/use-settle'
+import type { Group } from '@/lib/gifts'
 import GiftSheet, { lookingFor, type GiftState } from './gift-sheet'
 import { releaseClaim } from './actions'
 import { NO_CONNECTION } from '@/lib/use-form-action'
@@ -20,12 +21,12 @@ type Props = {
   // The server sends the owner no claim data at all, so nothing here can leak it.
   ownerView: boolean
   // Item id → who is looking for someone to share it with.
-  groups: Record<string, string[]>
+  groups: Record<string, Group>
   canShare: boolean
   demo?: boolean
 }
 
-const NOBODY: string[] = []
+const NOBODY: Group = { names: [], size: null }
 const tokenKey = (itemId: string) => `regalame:claim:${itemId}`
 
 function readToken(itemId: string): string | null {
@@ -99,18 +100,28 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
     setFresh(prev => new Set([...prev, id]))
   }
 
-  // Joining doesn't wrap the gift: it stays open for others until someone says the group is complete.
-  const handleJoined = (id: string, token: string, name: string) => {
+  // Joining wraps the gift only when it completes the group.
+  const handleJoined = (id: string, token: string, name: string, startSize: number) => {
+    const { names: before, size } = groups[id] ?? { names: [], size: startSize }
+    const names = [...before, name]
     if (!demo) writeToken(id, token)
     setMine(prev => ({ ...prev, [id]: token }))
-    setGroups(prev => ({ ...prev, [id]: [...(prev[id] ?? []), name] }))
+    setGroups(prev => ({ ...prev, [id]: { names, size } }))
+    if (size && names.length >= size) {
+      setClaimed(prev => new Set([...prev, id]))
+      setFresh(prev => new Set([...prev, id]))
+    }
     refresh()
   }
 
   const handleClosed = (id: string, closed: boolean, names: string[]) => {
     setClaimed(prev => { const next = new Set(prev); if (closed) next.add(id); else next.delete(id); return next })
     if (closed) setFresh(prev => new Set([...prev, id]))
-    setGroups(prev => (closed ? without(prev, id) : { ...prev, [id]: names }))
+    setGroups(prev => ({
+      ...prev,
+      // Reopening a full group makes room for one more, as in the database.
+      [id]: { names, size: closed ? prev[id]?.size ?? null : Math.max(prev[id]?.size ?? 0, names.length + 1) },
+    }))
     refresh()
   }
 
@@ -133,7 +144,7 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
       setClaimed(prev => { const next = new Set(prev); next.delete(id); return next })
       setFresh(prev => { const next = new Set(prev); next.delete(id); return next })
       setMine(prev => without(prev, id))
-      setGroups(prev => (prev[id]?.length > 1 ? { ...prev, [id]: prev[id].slice(0, -1) } : without(prev, id)))
+      setGroups(prev => (prev[id]?.names.length > 1 ? { ...prev, [id]: { ...prev[id], names: prev[id].names.slice(0, -1) } } : without(prev, id)))
       refresh()
     })
   }
@@ -184,14 +195,14 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
           currency={currency}
           ownerName={ownerName}
           ownerView={ownerView}
-          names={groups[open.id] ?? NOBODY}
+          group={groups[open.id] ?? NOBODY}
           canShare={canShare}
           token={mine[open.id] ?? null}
           undoPending={undoPending}
           undoError={undoError}
           demo={demo}
           onClaimed={token => handleClaimed(open.id, token)}
-          onJoined={(token, name) => handleJoined(open.id, token, name)}
+          onJoined={(token, name, size) => handleJoined(open.id, token, name, size)}
           onClosed={(closed, names) => handleClosed(open.id, closed, names)}
           onForget={() => forget(open.id)}
           onUndo={() => handleUndo(open.id)}

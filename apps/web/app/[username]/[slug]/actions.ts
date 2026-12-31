@@ -135,6 +135,9 @@ export async function joinGift(_prevState: GroupState, formData: FormData): Prom
   const name = nameSchema.safeParse(formData.get('name') ?? '')
   if (!name.success) return { error: name.error.issues[0]?.message ?? 'Escribí tu nombre.' }
 
+  // Only sent by whoever starts the group; the database ignores it for the rest.
+  const size = z.coerce.number().int().min(2).max(20).safeParse(formData.get('size'))
+
   const supabase = await createServerSupabase()
   const { data: item } = await supabase
     .from('items')
@@ -155,6 +158,7 @@ export async function joinGift(_prevState: GroupState, formData: FormData): Prom
     item_id: item.id,
     claimer_name: name.data,
     is_group_gift: true,
+    group_size: size.success ? size.data : null,
     release_token_hash: hashReleaseToken(releaseToken),
   })
   if (error) return { error: claimError(error) }
@@ -175,7 +179,7 @@ export async function getGroup(itemId: string, token: string): Promise<{ members
   return { members: data as GroupMember[] }
 }
 
-// "Ya estamos todos" wraps the gift; the undo opens it for more people.
+// "Ya estamos todos" wraps the gift before the group is full; the undo opens it for more people.
 export async function closeGroup(itemId: string, token: string, closed: boolean): Promise<{ error?: string }> {
   if (!isGiftToken(itemId, token)) return { error: NOT_SAVED }
   const supabase = await createServerSupabase()

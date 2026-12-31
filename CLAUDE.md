@@ -81,12 +81,13 @@ claims (
   claimer_phone TEXT nullable,    -- unused
   is_group_gift BOOL,             -- one row per person sharing it
   group_closed BOOL,              -- "Ya estamos todos": the gift counts as taken
+  group_size INT nullable,        -- how many share it, set by whoever starts; the trigger closes the group when they're all in
   contribution_amount NUMERIC nullable, -- unused since shared gifts stopped tracking amounts
   release_token_hash TEXT nullable, -- sha256 of the gifter's undo token (docs/sql/2026-10-19-claim-release.sql)
   created_at TIMESTAMPTZ
 )
 -- Nobody can SELECT claims (20261231120000_hidden_claims_shared_gifts.sql). Reads go through SECURITY DEFINER RPCs:
--- gift_states(ids) taken + names of who is looking for company, empty for the owner; gift_group(id, token) names for members;
+-- gift_states(ids) taken + names of who is looking for company and the size, empty for the owner; gift_group(id, token) names for members;
 -- set_gift_group_closed, release_claim(id, token). The check_claim trigger holds the rules for every insert.
 ```
 
@@ -320,7 +321,8 @@ URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}
 - **The owner never finds out what they're getting**: not in the dashboard, their own gifter view, link previews, emails,
   error messages or the API. Don't add anything for the owner that depends on `claims`. Signed out, they are one more
   visitor: they see what's wrapped, not who, and the names of people still looking for company
-- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Caro busca con quién compartirlo", others join (any number).
+- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Caro busca con quién compartirlo", others join.
+  Whoever starts says how many they'll be (2–20): it closes by itself when they're all in, or earlier with "Ya estamos todos".
   Only a name is asked: no phone (the user rejected it). Once complete, the names are only for members, who prove it with their undo token. `?regalo=<itemId>` opens a gift
 - `claimItem` validates names (2–60 chars, a letter, no links/markup) and rate-limits: per IP in memory
   (best-effort), per list in the `check_claim` trigger (10/min). Gifters get an undo token in localStorage (`regalame:claim:<itemId>`)

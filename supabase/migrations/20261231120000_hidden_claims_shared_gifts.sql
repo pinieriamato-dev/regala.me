@@ -1,9 +1,12 @@
 -- Two things about gifts somebody already chose:
 -- 1. The owner of a list can't find out what they're getting, from the app or from the API.
--- 2. A gift can be shared: someone starts, others join, and any of them closes the group.
+-- 2. A gift can be shared: someone starts, others join, and it closes when
+--    they are as many as the first one said, or earlier if any of them says so.
 -- The app works before this is applied (gifts can't be shared until then). Safe to re-run.
 
 alter table public.claims add column if not exists group_closed boolean not null default false;
+-- How many people share the gift, the same in every row of the group. Null (groups from before this) means no limit.
+alter table public.claims add column if not exists group_size integer;
 
 -- 1. Nobody reads claims rows through the API: names only leave through the functions below.
 do $$
@@ -50,14 +53,15 @@ $$;
 -- What a gifter's page needs: is it taken (never by whom), and who is looking for someone to share it with.
 -- Nothing for the owner. Whoever pledged an amount before this didn't know their name would show, so it doesn't.
 create or replace function public.gift_states(p_item_ids uuid[])
-returns table (item_id uuid, taken boolean, names text[])
+returns table (item_id uuid, taken boolean, names text[], size integer)
 language sql stable security definer set search_path = public
 as $$
   select c.item_id,
          bool_or(not c.is_group_gift or c.group_closed),
          case when bool_or(not c.is_group_gift or c.group_closed) then '{}'::text[]
               else array_agg(case when c.contribution_amount is null then c.claimer_name else 'Alguien' end order by c.created_at)
-         end
+         end,
+         max(c.group_size)
     from claims c
     join items i on i.id = c.item_id
     join wishlists w on w.id = i.wishlist_id
@@ -75,6 +79,8 @@ as $$
 declare
   v_list uuid;
   v_owner uuid;
+  v_count int;
+  v_size int;
 begin
   select i.wishlist_id into v_list from items i where i.id = new.item_id for update;
   select w.owner_id into v_owner from wishlists w where w.id = v_list;
@@ -92,6 +98,17 @@ begin
   end if;
   if not coalesce(new.is_group_gift, false) and exists (select 1 from claims c where c.item_id = new.item_id) then
     raise exception 'gift_shared';
+  end if;
+  if coalesce(new.is_group_gift, false) then
+    select count(*), max(c.group_size) into v_count, v_size from claims c where c.item_id = new.item_id;
+    -- Whoever starts it sets the size; the rest take the group's.
+    new.group_size := case when v_count = 0 then least(greatest(coalesce(new.group_size, 2), 2), 20) else v_size end;
+    if v_count > 0 and v_count + 1 >= v_size then
+      new.group_closed := true;
+      update claims set group_closed = true where item_id = new.item_id;
+    end if;
+  else
+    new.group_size := null;
   end if;
   return new;
 end
@@ -120,7 +137,8 @@ as $$
    order by c.created_at
 $$;
 
--- "Ya estamos todos" (the gift gets wrapped) and its undo. Any member can do it.
+-- "Ya estamos todos" (the gift gets wrapped) and its undo, which makes room for one more if the group was full.
+-- Any member can do it.
 create or replace function public.set_gift_group_closed(p_item_id uuid, p_token text, p_closed boolean)
 returns boolean
 language plpgsql security definer set search_path = public
@@ -131,7 +149,11 @@ begin
                     and release_token_hash = claim_token_hash(p_token)) then
     return false;
   end if;
-  update claims set group_closed = p_closed where item_id = p_item_id and is_group_gift;
+  update claims
+     set group_closed = p_closed,
+         group_size = case when p_closed or group_size is null then group_size
+                           else greatest(group_size, (select count(*) + 1 from claims n where n.item_id = p_item_id)) end
+   where item_id = p_item_id and is_group_gift;
   return true;
 end
 $$;

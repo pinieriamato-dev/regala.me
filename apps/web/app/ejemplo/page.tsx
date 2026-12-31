@@ -26,7 +26,7 @@ export default function ExamplePage() {
           paper="flores"
           ownerName="Ana"
           ownerView={false}
-          groups={{ camara: ['Caro', 'Tomás'] }}
+          groups={{ camara: { names: ['Caro', 'Tomás'], size: 3 } }}
           canShare
         />
       </main>

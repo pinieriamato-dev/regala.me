@@ -139,6 +139,9 @@ textarea.input { min-height: 84px; resize: vertical; }
 .input[aria-invalid="true"] { border-color: var(--danger); }
 .hint { margin-top: 8px; font-size: 15px; line-height: 1.35; color: var(--muted); }
 .error { margin-top: 8px; font-size: 15px; line-height: 1.35; font-weight: 500; color: var(--danger); }
+.stepper { display: flex; align-items: center; gap: 12px; }
+.stepper .btn { width: 52px; padding: 0; font-size: 22px; }
+.stepper output { min-width: 1.5em; text-align: center; font-size: 20px; font-weight: 600; }
 .prefix { display: flex; }
 .prefix > span { display: grid; place-items: center; padding: 0 0 0 14px; border: 1.5px solid var(--field); border-right: 0; border-radius: var(--radius) 0 0 var(--radius); color: var(--muted); }
 .prefix > .input { min-width: 0; border-left: 0; padding-left: 2px; border-radius: 0 var(--radius) var(--radius) 0; }
