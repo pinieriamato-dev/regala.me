@@ -33,6 +33,8 @@ export default function GiftGroup({ item, token, price, currency, ownerName, clo
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
   const [link, setLink] = useState('')
+  // A group can be any size: with two or more in, the link is one tap away.
+  const [inviting, setInviting] = useState(false)
 
   const load = useCallback(async () => {
     if (demo) {
@@ -79,32 +81,33 @@ export default function GiftGroup({ item, token, price, currency, ownerName, clo
     }
     onClosed(next, members.map(m => m.name))
   })
-  const leave = (
-    <button type="button" className="text-btn" disabled={undoPending} onClick={onUndo}>{undoPending ? 'Saliendo…' : 'No puedo, salirme'}</button>
-  )
+  const sharing = !closed && (others.length === 0 || (inviting && !demo))
 
   return (
     <div className={closed ? 'mt-5' : undefined}>
       {others.length === 0 ? (
-        <p>Ya se ve que buscás con quién compartirlo. Si conocés a alguien, mandale el link. {ownerName} no se entera.</p>
+        <p>Ya se ve que buscás con quién compartirlo. Pueden ser dos o más: mandales el link. {ownerName} no se entera.</p>
       ) : (
         <p>
-          Son vos y {list.format(others.map(m => m.name))}.
+          Son {list.format(['vos', ...others.map(m => m.name)])}.
           {price && ` $${formatPrice(Math.ceil(price / members.length), currency)} cada uno.`}
         </p>
       )}
-      {others.length === 0 && !demo && link && (
+      {sharing && !demo && link && (
         <div className="mt-4">
           <ShareActions url={link} label="Link de este regalo" title={item.title}
-            message={`¿Le regalamos esto a ${ownerName} entre los dos? ${item.title}:`} />
+            message={`¿Le regalamos esto a ${ownerName} entre varios? ${item.title}:`} />
         </div>
       )}
-      {others.length > 0 && !closed && (
+      {!sharing && !closed && (
         <button type="button" className="btn is-wide mt-4" disabled={pending} onClick={() => setClosed(true)}>
           {pending ? 'Envolviendo…' : 'Ya estamos todos'}
         </button>
       )}
       <div className="mt-1 flex flex-wrap justify-center gap-x-6">
+        {others.length > 0 && !closed && !demo && (inviting
+          ? <button type="button" className="text-btn" disabled={pending} onClick={() => setClosed(true)}>{pending ? 'Envolviendo…' : 'Ya estamos todos'}</button>
+          : <button type="button" className="text-btn" onClick={() => setInviting(true)}>Invitar a alguien más</button>)}
         {closed && <button type="button" className="text-btn" disabled={pending} onClick={() => setClosed(false)}>Falta alguien más</button>}
         <button type="button" className="text-btn" disabled={undoPending} onClick={onUndo}>{undoPending ? 'Saliendo…' : 'No puedo, salirme'}</button>
       </div>

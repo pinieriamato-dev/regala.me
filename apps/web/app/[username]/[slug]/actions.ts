@@ -30,7 +30,8 @@ const claimSchema = z.object({
 // Best-effort per-IP limit. It lives in each function instance's memory, so it slows a script down
 // rather than stopping a distributed one; the check_claim trigger limits how fast a whole list can be taken.
 const IP_WINDOW_MS = 10 * 60_000
-const IP_MAX_CLAIMS = 6
+// Room for a family on the same wifi sharing one gift.
+const IP_MAX_CLAIMS = 12
 const claimsByIp = new Map<string, number[]>()
 
 function ipAllowed(ip: string): boolean {

@@ -43,7 +43,8 @@ const NAME_KEY = 'regalame:name'
 
 const and = new Intl.ListFormat('es', { type: 'conjunction' })
 export const lookingFor = (names: string[]) =>
-  names.length === 1 ? `${names[0]} busca con quién compartirlo` : `${and.format(names)} buscan a alguien más`
+  names.length === 1 ? `${names[0]} busca con quién compartirlo`
+    : `${and.format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} más`] : names)} buscan a alguien más`
 
 export function storeName(url: string | null): string | null {
   if (!url || !/^https?:\/\//i.test(url)) return null

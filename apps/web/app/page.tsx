@@ -74,12 +74,12 @@ export default async function HomePage({ searchParams }: HomeProps) {
 
         <section className="feature is-flipped">
           <div>
-            <h2 className="t-title">Lo caro, a medias</h2>
-            <p className="t-lead mt-4">Si un regalo es mucho para uno, avisás que buscás con quién y le pasás el link a alguien. Cuando están todos, queda envuelto.</p>
+            <h2 className="t-title">Lo caro, entre varios</h2>
+            <p className="t-lead mt-4">Si un regalo es mucho para uno, avisás que buscás con quién y pasás el link. Se suman los que quieran, y cuando están todos queda envuelto.</p>
           </div>
           <div>
             <div className="tile-photo" style={{ aspectRatio: '3 / 2' }}><GiftPhoto src="/ejemplo/camara.jpg" name="Cámara instantánea" /></div>
-            <p className="mt-3">Cámara instantánea<br /><span className="muted">$185.000. Caro busca con quién compartirlo</span></p>
+            <p className="mt-3">Cámara instantánea<br /><span className="muted">$185.000. Caro y Tomás buscan a alguien más</span></p>
           </div>
         </section>
 

@@ -320,7 +320,7 @@ URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}
 - **The owner never finds out what they're getting**: not in the dashboard, their own gifter view, link previews, emails,
   error messages or the API. Don't add anything for the owner that depends on `claims`. Signed out, they are one more
   visitor: they see what's wrapped, not who, and the names of people still looking for company
-- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Caro busca con quién compartirlo", others join.
+- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Caro busca con quién compartirlo", others join (any number).
   Only a name is asked: no phone (the user rejected it). Once complete, the names are only for members, who prove it with their undo token. `?regalo=<itemId>` opens a gift
 - `claimItem` validates names (2–60 chars, a letter, no links/markup) and rate-limits: per IP in memory
   (best-effort), per list in the `check_claim` trigger (10/min). Gifters get an undo token in localStorage (`regalame:claim:<itemId>`)
