@@ -63,4 +63,3 @@ export function createSlug(title: string): string {
   )
 }
 export * from './people'
-export * from './phone'

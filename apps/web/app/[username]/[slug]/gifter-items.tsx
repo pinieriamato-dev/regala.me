@@ -6,7 +6,7 @@ import { currentPrice, formatPrice, isFavourite, type Item, type PaperId } from 
 import GiftPhoto from '@/components/GiftPhoto'
 import Wrapped from '@/components/Wrapped'
 import { useSettle } from '@/lib/use-settle'
-import GiftSheet, { type GiftState } from './gift-sheet'
+import GiftSheet, { lookingFor, type GiftState } from './gift-sheet'
 import { releaseClaim } from './actions'
 import { NO_CONNECTION } from '@/lib/use-form-action'
 
@@ -19,12 +19,13 @@ type Props = {
   ownerName: string
   // The server sends the owner no claim data at all, so nothing here can leak it.
   ownerView: boolean
-  // Item id → how many people are sharing it and looking for more.
-  groups: Record<string, number>
+  // Item id → who is looking for someone to share it with.
+  groups: Record<string, string[]>
   canShare: boolean
   demo?: boolean
 }
 
+const NOBODY: string[] = []
 const tokenKey = (itemId: string) => `regalame:claim:${itemId}`
 
 function readToken(itemId: string): string | null {
@@ -99,17 +100,17 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
   }
 
   // Joining doesn't wrap the gift: it stays open for others until someone says the group is complete.
-  const handleJoined = (id: string, token: string) => {
+  const handleJoined = (id: string, token: string, name: string) => {
     if (!demo) writeToken(id, token)
     setMine(prev => ({ ...prev, [id]: token }))
-    setGroups(prev => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
+    setGroups(prev => ({ ...prev, [id]: [...(prev[id] ?? []), name] }))
     refresh()
   }
 
-  const handleClosed = (id: string, closed: boolean, people: number) => {
+  const handleClosed = (id: string, closed: boolean, names: string[]) => {
     setClaimed(prev => { const next = new Set(prev); if (closed) next.add(id); else next.delete(id); return next })
     if (closed) setFresh(prev => new Set([...prev, id]))
-    setGroups(prev => (closed ? without(prev, id) : { ...prev, [id]: people }))
+    setGroups(prev => (closed ? without(prev, id) : { ...prev, [id]: names }))
     refresh()
   }
 
@@ -132,7 +133,7 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
       setClaimed(prev => { const next = new Set(prev); next.delete(id); return next })
       setFresh(prev => { const next = new Set(prev); next.delete(id); return next })
       setMine(prev => without(prev, id))
-      setGroups(prev => (prev[id] > 1 ? { ...prev, [id]: prev[id] - 1 } : without(prev, id)))
+      setGroups(prev => (prev[id]?.length > 1 ? { ...prev, [id]: prev[id].slice(0, -1) } : without(prev, id)))
       refresh()
     })
   }
@@ -150,7 +151,7 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
           const favourite = isFavourite(item)
           const meta = [
             price ? `$${formatPrice(price, currency)}${currency !== 'ARS' ? ` ${currency}` : ''}` : null,
-            !groups[item.id] ? null : item.id in mine ? 'Estás buscando con quién compartirlo' : 'Buscan con quién compartirlo',
+            !groups[item.id] ? null : item.id in mine ? 'Estás buscando con quién compartirlo' : lookingFor(groups[item.id]),
             favourite ? (favourites > 1 ? 'De lo que más quiere' : 'Es lo que más quiere') : null,
           ].filter(Boolean).join('. ')
           return (
@@ -183,15 +184,15 @@ export default function GifterItems({ items, claimedIds, currency, paper, ownerN
           currency={currency}
           ownerName={ownerName}
           ownerView={ownerView}
-          people={groups[open.id] ?? 0}
+          names={groups[open.id] ?? NOBODY}
           canShare={canShare}
           token={mine[open.id] ?? null}
           undoPending={undoPending}
           undoError={undoError}
           demo={demo}
           onClaimed={token => handleClaimed(open.id, token)}
-          onJoined={token => handleJoined(open.id, token)}
-          onClosed={(closed, people) => handleClosed(open.id, closed, people)}
+          onJoined={(token, name) => handleJoined(open.id, token, name)}
+          onClosed={(closed, names) => handleClosed(open.id, closed, names)}
           onForget={() => forget(open.id)}
           onUndo={() => handleUndo(open.id)}
           onClose={() => setOpenId(null)}

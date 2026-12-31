@@ -15,11 +15,11 @@ type Props = {
   // Complete: the gift is wrapped for everyone else.
   closed: boolean
   // Changes when someone joins or leaves, and the list is read again.
-  people: number
+  names: string[]
   demo: boolean
   undoPending: boolean
   onUndo: () => void
-  onClosed: (closed: boolean, people: number) => void
+  onClosed: (closed: boolean, names: string[]) => void
   onForget: () => void
   // Whether this gift turned out to be shared. Only asked for when it's already wrapped.
   onLoaded?: (grouped: boolean) => void
@@ -27,8 +27,8 @@ type Props = {
 
 const list = new Intl.ListFormat('es', { type: 'conjunction' })
 
-// What the people sharing a gift see: who else is in, how to write to them, and "Ya estamos todos".
-export default function GiftGroup({ item, token, price, currency, ownerName, closed, people, demo, undoPending, onUndo, onClosed, onForget, onLoaded }: Props) {
+// What the people sharing a gift see: who else is in, the link to invite someone, and "Ya estamos todos".
+export default function GiftGroup({ item, token, price, currency, ownerName, closed, names, demo, undoPending, onUndo, onClosed, onForget, onLoaded }: Props) {
   const [members, setMembers] = useState<GroupMember[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
@@ -36,11 +36,12 @@ export default function GiftGroup({ item, token, price, currency, ownerName, clo
 
   const load = useCallback(async () => {
     if (demo) {
-      const others = Array.from({ length: people - 1 }, () => ({ name: 'Caro', phone: null, me: false }))
-      return { members: closed ? [] : [...others, { name: 'Vos', phone: null, me: true }] }
+      return { members: names.map((name, i) => ({ name, me: i === names.length - 1 })) }
     }
     return getGroup(item.id, token).catch(() => ({ error: NO_CONNECTION, members: undefined }))
-  }, [demo, item.id, token, people, closed])
+    // Read again when someone joins or leaves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo, item.id, token, names.join()])
 
   useEffect(() => {
     let current = true
@@ -76,56 +77,37 @@ export default function GiftGroup({ item, token, price, currency, ownerName, clo
       const res = await closeGroup(item.id, token, next).catch(() => ({ error: NO_CONNECTION }))
       if (res.error) { setError(res.error); return }
     }
-    onClosed(next, members.length)
+    onClosed(next, members.map(m => m.name))
   })
   const leave = (
     <button type="button" className="text-btn" disabled={undoPending} onClick={onUndo}>{undoPending ? 'Saliendo…' : 'No puedo, salirme'}</button>
   )
 
-  if (others.length === 0) {
-    return (
-      <div role="status">
-        <p>Ya se ve que buscás con quién compartirlo. Si conocés a alguien, mandale el link. {ownerName} no se entera.</p>
-        {!demo && link && (
-          <div className="mt-4">
-            <ShareActions url={link} label="Link de este regalo" title={item.title}
-              message={`¿Le regalamos esto a ${ownerName} entre los dos? ${item.title}:`} />
-          </div>
-        )}
-        <div className="mt-2 flex justify-center">{leave}</div>
-      </div>
-    )
-  }
-
   return (
     <div className={closed ? 'mt-5' : undefined}>
-      <p>
-        Son vos y {list.format(others.map(m => m.name))}.
-        {price && ` $${formatPrice(Math.ceil(price / members.length), currency)} cada uno.`}
-      </p>
-      <ul className="mt-2">
-        {others.map((m, i) => m.phone && (
-          <li key={i}>
-            <a className="text-btn inline-flex items-center" target="_blank" rel="noopener noreferrer"
-              href={`https://wa.me/${m.phone}?text=${encodeURIComponent(`Hola ${m.name}, soy ${members.find(x => x.me)?.name ?? ''}. Compartimos el regalo de ${ownerName}: ${item.title}.`)}`}>
-              Escribirle a {m.name}
-            </a>
-          </li>
-        ))}
-      </ul>
-      {closed ? (
-        <div className="flex flex-wrap gap-x-6">
-          <button type="button" className="text-btn" disabled={pending} onClick={() => setClosed(false)}>Falta alguien más</button>
-          {leave}
-        </div>
+      {others.length === 0 ? (
+        <p>Ya se ve que buscás con quién compartirlo. Si conocés a alguien, mandale el link. {ownerName} no se entera.</p>
       ) : (
-        <>
-          <button type="button" className="btn is-wide mt-4" disabled={pending} onClick={() => setClosed(true)}>
-            {pending ? 'Envolviendo…' : 'Ya estamos todos'}
-          </button>
-          <div className="mt-1 flex justify-center">{leave}</div>
-        </>
+        <p>
+          Son vos y {list.format(others.map(m => m.name))}.
+          {price && ` $${formatPrice(Math.ceil(price / members.length), currency)} cada uno.`}
+        </p>
       )}
+      {others.length === 0 && !demo && link && (
+        <div className="mt-4">
+          <ShareActions url={link} label="Link de este regalo" title={item.title}
+            message={`¿Le regalamos esto a ${ownerName} entre los dos? ${item.title}:`} />
+        </div>
+      )}
+      {others.length > 0 && !closed && (
+        <button type="button" className="btn is-wide mt-4" disabled={pending} onClick={() => setClosed(true)}>
+          {pending ? 'Envolviendo…' : 'Ya estamos todos'}
+        </button>
+      )}
+      <div className="mt-1 flex flex-wrap justify-center gap-x-6">
+        {closed && <button type="button" className="text-btn" disabled={pending} onClick={() => setClosed(false)}>Falta alguien más</button>}
+        <button type="button" className="text-btn" disabled={undoPending} onClick={onUndo}>{undoPending ? 'Saliendo…' : 'No puedo, salirme'}</button>
+      </div>
     </div>
   )
 }

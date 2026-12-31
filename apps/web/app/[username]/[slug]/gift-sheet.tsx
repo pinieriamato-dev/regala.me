@@ -22,8 +22,8 @@ type Props = {
   ownerName: string
   // The owner opened their own list: they look, they don't choose.
   ownerView: boolean
-  // How many are sharing it and looking for someone else. 0 when nobody is, or once the group is complete.
-  people: number
+  // Who is looking for someone to share it with. Empty when nobody is, or once the group is complete.
+  names: string[]
   canShare: boolean
   // This browser's proof that it chose the gift, alone or in a group.
   token: string | null
@@ -32,15 +32,18 @@ type Props = {
   // Example list: nothing is sent to the server.
   demo: boolean
   onClaimed: (token: string | null) => void
-  onJoined: (token: string) => void
-  onClosed: (closed: boolean, people: number) => void
+  onJoined: (token: string, name: string) => void
+  onClosed: (closed: boolean, names: string[]) => void
   onForget: () => void
   onUndo: () => void
   onClose: () => void
 }
 
 const NAME_KEY = 'regalame:name'
-const PHONE_KEY = 'regalame:phone'
+
+const and = new Intl.ListFormat('es', { type: 'conjunction' })
+export const lookingFor = (names: string[]) =>
+  names.length === 1 ? `${names[0]} busca con quién compartirlo` : `${and.format(names)} buscan a alguien más`
 
 export function storeName(url: string | null): string | null {
   if (!url || !/^https?:\/\//i.test(url)) return null
@@ -49,7 +52,7 @@ export function storeName(url: string | null): string | null {
 }
 
 export default function GiftSheet(props: Props) {
-  const { item, state, fresh, paper, currency, ownerName, ownerView, people, canShare, token, undoPending, undoError, onUndo, onClose } = props
+  const { item, state, fresh, paper, currency, ownerName, ownerView, names, canShare, token, undoPending, undoError, onUndo, onClose } = props
   const [sharing, setSharing] = useState(false)
   // Members of a complete group, told apart from someone who took it alone.
   const [grouped, setGrouped] = useState(false)
@@ -85,13 +88,13 @@ export default function GiftSheet(props: Props) {
                 <p className="notice mt-5">Es tu lista. Acá quien te regala ve el botón para elegirlo, y vos no te enterás.</p>
               ) : (
                 <div className="mt-5">
-                  {people > 0 && token ? (
+                  {names.length > 0 && token ? (
                     <GiftGroup {...props} token={token} price={price} closed={false} />
-                  ) : people > 0 ? (
+                  ) : names.length > 0 ? (
                     <>
                       <p className="mb-5">
-                        {people === 1 ? 'Alguien lo quiere regalar y busca con quién compartirlo.' : `Ya son ${people} y buscan a alguien más.`}
-                        {price && ` Entre ${people + 1} son $${formatPrice(Math.ceil(price / (people + 1)), currency)} cada uno.`}
+                        {lookingFor(names)}.
+                        {price && ` Entre ${names.length + 1} son $${formatPrice(Math.ceil(price / (names.length + 1)), currency)} cada uno.`}
                       </p>
                       <JoinForm {...props} button="Sumarme" />
                     </>
@@ -100,7 +103,7 @@ export default function GiftSheet(props: Props) {
                   ) : (
                     <ClaimForm {...props} />
                   )}
-                  {people === 0 && canShare && (
+                  {names.length === 0 && canShare && (
                     <button type="button" className="text-btn mt-1 w-full" onClick={() => setSharing(s => !s)}>
                       {sharing ? 'Prefiero regalarlo yo' : 'Es mucho para mí, busco con quién'}
                     </button>
@@ -171,33 +174,22 @@ function ClaimForm({ item, demo, onClaimed }: Props) {
   )
 }
 
-// Starts a shared gift or joins one. The WhatsApp is how they find each other: there are no accounts or messages here.
-function JoinForm({ item, demo, button, onJoined }: Props & { button: string }) {
+// Starts a shared gift or joins one.
+function JoinForm({ item, demo, ownerName, button, onJoined }: Props & { button: string }) {
   const { name, setName, remember } = useGifterName()
-  const [phone, setPhone] = useState('')
   const { state, form, pending } = useFormAction(joinGift)
-  const phoneError = state?.error?.includes('número')
-
-  useEffect(() => {
-    try { setPhone(localStorage.getItem(PHONE_KEY) ?? '') } catch {}
-  }, [])
 
   useEffect(() => {
     if (!state?.success || !state.releaseToken) return
     remember()
-    try { localStorage.setItem(PHONE_KEY, phone.trim()) } catch {}
-    onJoined(state.releaseToken)
+    onJoined(state.releaseToken, name.trim())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
 
   return (
-    <form className="grid gap-4" {...form} onSubmit={demo ? (e) => { e.preventDefault(); onJoined('demo') } : form.onSubmit}>
+    <form className="grid gap-4" {...form} onSubmit={demo ? (e) => { e.preventDefault(); onJoined('demo', name.trim()) } : form.onSubmit}>
       <input type="hidden" name="item_id" value={item.id} />
-      <NameField name={name} setName={setName} error={phoneError ? null : state?.error} />
-      <Field label="Tu WhatsApp" error={phoneError ? state?.error : null} hint="Lo ve solo quien se suma a este regalo, para arreglar entre ustedes.">
-        <input className="input" name="phone" type="tel" required maxLength={30} autoComplete="tel" enterKeyHint="send"
-          value={phone} onChange={e => setPhone(e.target.value)} />
-      </Field>
+      <NameField name={name} setName={setName} error={state?.error} hint={`Lo ven los que entran a la lista. A ${ownerName} no se lo mostramos.`} />
       <button type="submit" className="btn is-wide" disabled={pending}>{pending ? 'Anotando…' : button}</button>
     </form>
   )

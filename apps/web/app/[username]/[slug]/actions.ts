@@ -4,12 +4,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { headers } from 'next/headers'
 import { createServerSupabase } from '@/lib/supabase/server'
 import { z } from 'zod'
-import { whatsappNumber } from 'shared'
 import { trackEvent } from '@/lib/analytics'
 
 type ClaimState = { error?: string; success?: boolean; releaseToken?: string | null } | null
 type GroupState = { error?: string; success?: boolean; releaseToken?: string } | null
-export type GroupMember = { name: string; phone: string | null; me: boolean }
+export type GroupMember = { name: string; me: boolean }
 
 // Gifters type a free-text name; keep it a plausible human name, not a link or markup.
 const nameSchema = z
@@ -127,7 +126,7 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
 }
 
 // Shared gift: says "I'm in, I need someone else", or joins whoever said it first. Nothing is paid in the app:
-// everyone in the group sees the others' WhatsApp and they arrange it.
+// they know each other, or got the link from someone in the group, and arrange it on their own.
 export async function joinGift(_prevState: GroupState, formData: FormData): Promise<GroupState> {
   const itemId = z.string().uuid().safeParse(formData.get('item_id'))
   if (!itemId.success) return { error: NOT_SAVED }
@@ -138,17 +137,14 @@ export async function joinGift(_prevState: GroupState, formData: FormData): Prom
   const supabase = await createServerSupabase()
   const { data: item } = await supabase
     .from('items')
-    .select('id, wishlist_id, wishlists!inner(owner_id, currency, privacy_level)')
+    .select('id, wishlist_id, wishlists!inner(owner_id, privacy_level)')
     .eq('id', itemId.data)
     .in('wishlists.privacy_level', ['public', 'link_only', 'friends'])
     .single()
   if (!item) return { error: NOT_SAVED }
 
   // The embedded list is a single row (many-to-one), though the generated types read it as an array.
-  const list = item.wishlists as unknown as { owner_id: string; currency: string | null }
-  const phone = whatsappNumber(String(formData.get('phone') ?? ''), list.currency ?? 'ARS')
-  if (!phone) return { error: 'Revisá el número. Va con el código de área.' }
-
+  const list = item.wishlists as unknown as { owner_id: string }
   const { data: { user } } = await supabase.auth.getUser()
   if (user?.id === list.owner_id) return { error: claimError({ message: 'own_gift' }) }
   if (!ipAllowed(await requestIp())) return { error: TOO_MANY }
@@ -157,7 +153,6 @@ export async function joinGift(_prevState: GroupState, formData: FormData): Prom
   const { error } = await supabase.from('claims').insert({
     item_id: item.id,
     claimer_name: name.data,
-    claimer_phone: phone,
     is_group_gift: true,
     release_token_hash: hashReleaseToken(releaseToken),
   })

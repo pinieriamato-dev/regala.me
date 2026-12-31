@@ -1,11 +1,11 @@
 -- Two things about gifts somebody already chose:
 -- 1. The owner of a list can't find out what they're getting, from the app or from the API.
--- 2. A gift can be shared: someone starts, others join, they see each other's WhatsApp and close the group.
+-- 2. A gift can be shared: someone starts, others join, and any of them closes the group.
 -- The app works before this is applied (gifts can't be shared until then). Safe to re-run.
 
 alter table public.claims add column if not exists group_closed boolean not null default false;
 
--- 1. Nobody reads claims rows through the API: names and phones only leave through the functions below.
+-- 1. Nobody reads claims rows through the API: names only leave through the functions below.
 do $$
 declare
   p record;
@@ -47,14 +47,17 @@ as $$
      and w.owner_id is distinct from auth.uid()
 $$;
 
--- What a gifter's page needs: is it taken, and how many people are sharing it. Never who. Nothing for the owner.
+-- What a gifter's page needs: is it taken (never by whom), and who is looking for someone to share it with.
+-- Nothing for the owner. Whoever pledged an amount before this didn't know their name would show, so it doesn't.
 create or replace function public.gift_states(p_item_ids uuid[])
-returns table (item_id uuid, taken boolean, people integer)
+returns table (item_id uuid, taken boolean, names text[])
 language sql stable security definer set search_path = public
 as $$
   select c.item_id,
          bool_or(not c.is_group_gift or c.group_closed),
-         (count(*) filter (where c.is_group_gift))::integer
+         case when bool_or(not c.is_group_gift or c.group_closed) then '{}'::text[]
+              else array_agg(case when c.contribution_amount is null then c.claimer_name else 'Alguien' end order by c.created_at)
+         end
     from claims c
     join items i on i.id = c.item_id
     join wishlists w on w.id = i.wishlist_id
@@ -104,12 +107,12 @@ returns text
 language sql immutable set search_path = public
 as $$ select encode(sha256(convert_to(p_token, 'UTF8')), 'hex') $$;
 
--- Who is sharing a gift and how to reach them, only for someone who already joined.
+-- Who is sharing a gift, also once it's complete. Only for someone in the group.
 create or replace function public.gift_group(p_item_id uuid, p_token text)
-returns table (name text, phone text, me boolean)
+returns table (name text, me boolean)
 language sql stable security definer set search_path = public
 as $$
-  select c.claimer_name, c.claimer_phone, c.release_token_hash is not distinct from claim_token_hash(p_token)
+  select c.claimer_name, c.release_token_hash is not distinct from claim_token_hash(p_token)
     from claims c
    where c.item_id = p_item_id and c.is_group_gift
      and exists (select 1 from claims m where m.item_id = p_item_id and m.is_group_gift

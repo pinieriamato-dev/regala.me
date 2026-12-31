@@ -4,14 +4,14 @@ import type { createServerSupabase } from '@/lib/supabase/server'
 type Client = Awaited<ReturnType<typeof createServerSupabase>>
 type States = {
   taken: string[]
-  // Item id → how many people are already sharing it and looking for more.
-  groups: Record<string, number>
+  // Item id → who is looking for someone to share it with.
+  groups: Record<string, string[]>
   // False until supabase/migrations/20261231120000_hidden_claims_shared_gifts.sql is applied.
   canShare: boolean
 }
 
 // Through an RPC: nobody can read claims rows. It says which gifts are taken, never by whom,
-// and returns nothing for the owner's own gifts.
+// and who is looking for company. It returns nothing for the owner's own gifts.
 async function getStates(supabase: Client, itemIds: string[]): Promise<States> {
   const states: States = { taken: [], groups: {}, canShare: true }
   if (itemIds.length === 0) return states
@@ -22,9 +22,9 @@ async function getStates(supabase: Client, itemIds: string[]): Promise<States> {
     const rows = (old ?? []) as { item_id: string; is_group_gift: boolean }[]
     return { taken: rows.filter(r => !r.is_group_gift).map(r => r.item_id), groups: {}, canShare: false }
   }
-  for (const row of data as { item_id: string; taken: boolean; people: number }[]) {
+  for (const row of data as { item_id: string; taken: boolean; names: string[] }[]) {
     if (row.taken) states.taken.push(row.item_id)
-    else if (row.people > 0) states.groups[row.item_id] = row.people
+    else if (row.names.length > 0) states.groups[row.item_id] = row.names
   }
   return states
 }

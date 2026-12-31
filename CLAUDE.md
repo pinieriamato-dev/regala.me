@@ -78,7 +78,7 @@ items (
 claims (
   id PK, item_id → items.id,
   claimer_name TEXT NOT NULL,     -- no account required
-  claimer_phone TEXT nullable,    -- WhatsApp digits of people sharing a gift
+  claimer_phone TEXT nullable,    -- unused
   is_group_gift BOOL,             -- one row per person sharing it
   group_closed BOOL,              -- "Ya estamos todos": the gift counts as taken
   contribution_amount NUMERIC nullable, -- unused since shared gifts stopped tracking amounts
@@ -86,7 +86,7 @@ claims (
   created_at TIMESTAMPTZ
 )
 -- Nobody can SELECT claims (20261231120000_hidden_claims_shared_gifts.sql). Reads go through SECURITY DEFINER RPCs:
--- gift_states(ids) taken + how many share it, empty for the owner; gift_group(id, token) names and phones for members;
+-- gift_states(ids) taken + names of who is looking for company, empty for the owner; gift_group(id, token) names for members;
 -- set_gift_group_closed, release_claim(id, token). The check_claim trigger holds the rules for every insert.
 ```
 
@@ -319,9 +319,9 @@ URLs: `regala.me/{username}` (the general list) and `regala.me/{username}/{slug}
 - OG image: `opengraph-image.tsx` (Satori — every `<div>` with more than one child needs `display: flex`, or it 500s)
 - **The owner never finds out what they're getting**: not in the dashboard, their own gifter view, link previews, emails,
   error messages or the API. Don't add anything for the owner that depends on `claims`. Signed out, they are one more
-  visitor and see what's wrapped, never who
-- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Buscan con quién compartirlo", others join.
-  Names and WhatsApp numbers are only for members, who prove it with their undo token. `?regalo=<itemId>` opens a gift
+  visitor: they see what's wrapped, not who, and the names of people still looking for company
+- Shared gifts (`gift-group.tsx`, `joinGift`): someone starts, the tile says "Caro busca con quién compartirlo", others join.
+  Only a name is asked: no phone (the user rejected it). Once complete, the names are only for members, who prove it with their undo token. `?regalo=<itemId>` opens a gift
 - `claimItem` validates names (2–60 chars, a letter, no links/markup) and rate-limits: per IP in memory
   (best-effort), per list in the `check_claim` trigger (10/min). Gifters get an undo token in localStorage (`regalame:claim:<itemId>`)
 - `link_only` lists: `noindex`, excluded from sitemap/profile; `createSlug` uses a random suffix
