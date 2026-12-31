@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { PAPERS, createSlug, isFavourite, sortGifts, type Item, type PaperId } from 'shared'
 import { z } from 'zod'
 import { trackEvent } from '@/lib/analytics'
+import { parseInterests } from '@/lib/ideas'
 import { parseEmail, parseInstagram, parsePhone, parseUsername } from '@/lib/profile-fields'
 
 const PAPER_IDS = PAPERS.map(p => p.id) as [PaperId, ...PaperId[]]
@@ -163,11 +164,15 @@ export async function updateProfile(_prevState: ProfileState, formData: FormData
     return { error: error.code === '23505' ? 'Ese nombre de usuario ya está en uso.' : 'No se pudo guardar el perfil.' }
   }
 
+  // Apart from the rest: these columns arrive with 20270101120000_interests_birthday_mails.sql.
+  await supabase.from('profiles').update({ interests: parseInterests(formData.getAll('interests')) }).eq('id', user.id)
+
   // Phone is private: stored in profile_contacts (owner-only RLS), never in the public profiles row.
   const { error: phoneError } = await supabase
     .from('profile_contacts')
     .upsert({ id: user.id, phone: phone.value }, { onConflict: 'id' })
   if (phoneError) return { error: 'No se pudo guardar el teléfono.' }
+  await supabase.from('profile_contacts').update({ birthday_mails: formData.get('birthday_mails') === 'on' }).eq('id', user.id)
 
   // Supabase Auth sends a confirmation link to the new address; the old one stays active until it is clicked.
   let notice = 'Perfil guardado.'
@@ -183,6 +188,39 @@ export async function updateProfile(_prevState: ProfileState, formData: FormData
   revalidatePath('/dashboard/profile')
   if (username) revalidatePath(`/${username}`)
   return { notice }
+}
+
+// What the person likes, from the ideas on their list. Not saved until its migration runs: nothing breaks.
+export async function saveInterests(interests: string[]): Promise<void> {
+  const supabase = await createServerSupabase()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return
+  const parsed = parseInterests(interests)
+  await supabase.from('profiles').update({ interests: parsed }).eq('id', user.id)
+  trackEvent('interests_saved', user.id, { count: parsed.length })
+}
+
+export async function saveBirthday(_prev: { error?: string; saved?: boolean } | null, formData: FormData): Promise<{ error?: string; saved?: boolean }> {
+  const supabase = await createServerSupabase()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth')
+  const birthday = String(formData.get('birthday') ?? '')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday) || birthday > new Date().toISOString() || birthday < '1900') return { error: 'Revisá la fecha.' }
+  const { error } = await supabase.from('profiles').update({ birthday }).eq('id', user.id)
+  if (error) return { error: 'No se pudo guardar. Probá de nuevo.' }
+  revalidatePath('/dashboard')
+  return { saved: true }
+}
+
+// The owner unwraps a gift after the day: it leaves the list.
+export async function openGift(itemId: string, listId: string): Promise<void> {
+  const supabase = await createServerSupabase()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return
+  const { data: openable } = await supabase.rpc('gifts_to_open', { p_list: listId })
+  if (!(openable as { item_id: string }[] | null)?.some(g => g.item_id === itemId)) return
+  await supabase.from('items').update({ opened_at: new Date().toISOString() }).eq('id', itemId).eq('wishlist_id', listId).is('opened_at', null)
+  trackEvent('gift_opened', user.id, { wishlist_id: listId })
 }
 
 // Name, date and who can see it: everything in the list's settings.
@@ -336,6 +374,7 @@ export async function addItem(listId: string, formData: FormData): Promise<{ err
     priority: parsed.data.priority,
     has_price: parsed.data.price !== null,
     has_url: parsed.data.url !== null,
+    from_idea: formData.get('source') === 'idea',
   })
 
   revalidateList(listId)

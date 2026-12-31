@@ -1,4 +1,5 @@
 import { createServerSupabase } from '@/lib/supabase/server'
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { signOut } from '@/app/auth/actions'
 import ShareActions from '@/components/ShareActions'
@@ -11,13 +12,13 @@ export default async function ProfilePage() {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('username, display_name, bio, birthday, avatar_url, instagram')
+    .select('*')
     .eq('id', user.id)
     .single()
 
   const { data: contact } = await supabase
     .from('profile_contacts')
-    .select('phone')
+    .select('*')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -28,7 +29,7 @@ export default async function ProfilePage() {
   return (
     <div className="mx-auto" style={{ maxWidth: 460 }}>
       <h1 className="t-title mb-7">Mi perfil</h1>
-      <ProfileForm profile={profile ? { ...profile, phone: contact?.phone ?? null } : null} email={user.email ?? ''} />
+      <ProfileForm profile={profile ? { ...profile, phone: contact?.phone ?? null, birthday_mails: contact?.birthday_mails ?? true } : null} email={user.email ?? ''} />
       {url && (
         <section className="section">
           <h2 className="t-sub mb-1">Tu link</h2>
@@ -38,6 +39,7 @@ export default async function ProfilePage() {
       )}
       <form action={signOut} className="section text-center">
         <button type="submit" className="text-btn">Cerrar sesión</button>
+        <p className="mt-2 muted"><Link href="/privacidad" className="link">Privacidad</Link></p>
       </form>
     </div>
   )

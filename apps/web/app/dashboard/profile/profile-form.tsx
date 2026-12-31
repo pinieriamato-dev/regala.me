@@ -5,6 +5,8 @@ import { updateProfile } from '@/app/dashboard/actions'
 import Face from '@/components/Face'
 import { Field } from '@/components/Field'
 import { Toast } from '@/components/Toast'
+import InterestChips from '@/components/InterestChips'
+import { parseInterests } from '@/lib/ideas'
 import { useFormAction } from '@/lib/use-form-action'
 
 type Profile = {
@@ -15,11 +17,14 @@ type Profile = {
   avatar_url: string | null
   instagram: string | null
   phone: string | null
+  interests?: string[]
+  birthday_mails: boolean
 }
 
 export default function ProfileForm({ profile, email }: { profile: Profile | null; email: string }) {
   const { state, form, pending } = useFormAction(updateProfile)
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url ?? '')
+  const [interests, setInterests] = useState(() => parseInterests(profile?.interests))
   const [uploading, setUploading] = useState(false)
   const [uploadErr, setUploadErr] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -79,6 +84,12 @@ export default function ProfileForm({ profile, email }: { profile: Profile | nul
       <Field label="Algo sobre vos">
         <textarea name="bio" className="input" maxLength={160} autoComplete="off" defaultValue={profile?.bio ?? ''} />
       </Field>
+      <div>
+        <span className="label">Qué te gusta</span>
+        <InterestChips label="Qué te gusta" value={interests} onChange={setInterests} />
+        {interests.map(id => <input key={id} type="hidden" name="interests" value={id} />)}
+        <p className="hint">Lo ve quien entra a tu lista, para darse una idea.</p>
+      </div>
       <Field label="Instagram">
         <input name="instagram" className="input" maxLength={100} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           placeholder="@" defaultValue={profile?.instagram ? `@${profile.instagram}` : ''} />
@@ -89,6 +100,11 @@ export default function ProfileForm({ profile, email }: { profile: Profile | nul
       <Field label="Teléfono" hint="No se muestra en tu perfil.">
         <input name="phone" type="tel" className="input" maxLength={25} autoComplete="tel" defaultValue={profile?.phone ?? ''} />
       </Field>
+
+      <label className="option" style={{ padding: 0 }}>
+        <input type="checkbox" name="birthday_mails" defaultChecked={profile?.birthday_mails ?? true} />
+        <span><strong>Avisarme por mail cuando cumple un amigo</strong></span>
+      </label>
 
       {/* Errors stay inline above the button; the success confirmation is a toast. */}
       {state?.error && <p role="alert" className="error" style={{ margin: 0 }}>{state.error}</p>}

@@ -18,9 +18,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   return [
     '/',
+    '/ideas',
     '/amigo-invisible',
     ...Object.keys(OCCASION_PAGES).map(occasion => `/regalos-para/${occasion}`),
     '/ejemplo',
+    '/privacidad',
     ...(lists ?? []).map(list => listPath((list.profiles as unknown as { username: string }).username, list)),
   ].map(path => ({ url: `${CANONICAL_URL}${path}` }))
 }
