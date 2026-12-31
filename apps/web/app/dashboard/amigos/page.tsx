@@ -1,234 +1,125 @@
-import { createServerSupabase } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { occasionEmoji } from 'shared'
-import type { OccasionId } from 'shared'
-import { sendFriendRequest, acceptFriendRequest, removeFriendship } from './actions'
+import { daysToBirthday, formatDay, paperFor, sortGifts, type Item } from 'shared'
+import Face from '@/components/Face'
+import FriendButton from '@/components/FriendButton'
+import GiftPhoto from '@/components/GiftPhoto'
+import Wrapped from '@/components/Wrapped'
+import { getFriendships, otherSide, toFriendship } from '@/lib/friends'
+import { getTakenIds } from '@/lib/gifts'
+import { profilePath, SITE_URL } from '@/lib/site'
+import { createServerSupabase } from '@/lib/supabase/server'
+import PeopleSearch from './people-search'
 
-type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null }
-type Friendship = { id: string; requester_id: string; addressee_id: string; status: 'pending' | 'accepted' }
-type FriendList = {
-  id: string
-  title: string
-  slug: string
-  occasion: OccasionId | null
-  owner_id: string
-  owner: { username: string; display_name: string | null } | null
+type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; birthday: string | null }
+type FriendList = { owner_id: string; is_default: boolean; paper?: string | null; occasion: string | null; items: Item[] }
+
+const PHOTOS = 4
+
+const nameOf = (p: Person) => p.display_name ?? p.username
+
+function birthdayNote(birthday: string | null, days: number | null): string | null {
+  if (days === null) return null
+  if (days === 0) return 'Cumple hoy'
+  if (days === 1) return 'Cumple mañana'
+  return days <= 30 ? `Cumple en ${days} días` : `Cumple el ${formatDay(birthday)}`
 }
 
-// Only letters, digits, spaces and . _ + - reach the search filter, so the PostgREST `or` string stays intact.
-function cleanQuery(raw: string | undefined): string {
-  return (raw ?? '').replace(/[^\p{L}\p{N} ._+-]/gu, '').trim().slice(0, 40)
-}
-
-function nameOf(p: { username: string; display_name: string | null }) {
-  return p.display_name ?? p.username
-}
-
-export default async function AmigosPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { q: rawQ } = await searchParams
-  const q = cleanQuery(rawQ)
-
+export default async function AmigosPage() {
   const supabase = await createServerSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth')
 
-  const { data: friendshipData } = await supabase
-    .from('friendships')
-    .select('id, requester_id, addressee_id, status')
-  const friendships = (friendshipData ?? []) as Friendship[]
+  const rows = await getFriendships(supabase)
+  const byPerson = new Map(rows.map(r => [otherSide(r, user.id), toFriendship(r, user.id)]))
+  const friendIds = [...byPerson].filter(([, f]) => f.status === 'friends').map(([id]) => id)
 
-  const otherId = (f: Friendship) => (f.requester_id === user.id ? f.addressee_id : f.requester_id)
-  const accepted = friendships.filter(f => f.status === 'accepted')
-  const incoming = friendships.filter(f => f.status === 'pending' && f.addressee_id === user.id)
-  const outgoing = friendships.filter(f => f.status === 'pending' && f.requester_id === user.id)
-  const friendIds = accepted.map(otherId)
-  const knownIds = new Set(friendships.map(otherId))
+  const [{ data: peopleData }, { data: listData }] = await Promise.all([
+    supabase.from('profiles').select('id, username, display_name, avatar_url, birthday').in('id', [user.id, ...byPerson.keys()]),
+    friendIds.length
+      ? supabase
+          .from('wishlists')
+          // Every column: `paper` may not exist yet, and naming it would fail the whole query.
+          .select('*, items(*)')
+          .in('owner_id', friendIds)
+          // Link-only and private lists stay out, as they do on the person's page.
+          .in('privacy_level', ['public', 'friends'])
+          .order('is_default', { ascending: false })
+          .order('created_at', { ascending: false })
+      : { data: [] },
+  ])
+  const people = (peopleData ?? []) as Person[]
+  const me = people.find(p => p.id === user.id)
+  const lists = (listData ?? []) as FriendList[]
+  const withStatus = (status: string) => people.filter(p => byPerson.get(p.id)?.status === status)
 
-  const peopleIds = [...new Set([...incoming, ...outgoing, ...accepted].map(otherId))]
-  const { data: peopleData } = peopleIds.length
-    ? await supabase.from('profiles').select('id, username, display_name, avatar_url').in('id', peopleIds)
-    : { data: [] }
-  const people = new Map(((peopleData ?? []) as Person[]).map(p => [p.id, p]))
+  // en-CA writes YYYY-MM-DD.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+  const friends = withStatus('friends').map(person => {
+    const gifts = lists.filter(l => l.owner_id === person.id).flatMap(l => sortGifts(l.items).map(item => ({ item, paper: paperFor(l) })))
+    return {
+      person,
+      days: daysToBirthday(person.birthday, today),
+      count: gifts.length,
+      // Those with a photo say more at this size.
+      shown: [...gifts].sort((a, b) => Number(!!b.item.image_url) - Number(!!a.item.image_url)).slice(0, PHOTOS),
+    }
+  }).sort((a, b) => (a.days ?? 999) - (b.days ?? 999) || nameOf(a.person).localeCompare(nameOf(b.person), 'es'))
+  const taken = await getTakenIds(supabase, friends.flatMap(f => f.shown.map(g => g.item.id)))
 
-  const { data: searchData } = q.length >= 2
-    ? await supabase
-        .from('profiles')
-        .select('id, username, display_name, avatar_url')
-        .or(`username.ilike.%${q}%,display_name.ilike.%${q}%`)
-        .neq('id', user.id)
-        .limit(20)
-    : { data: [] }
-  const results = ((searchData ?? []) as Person[]).filter(p => !knownIds.has(p.id))
-
-  // Friends' public lists. Link-only and private lists stay out, as they are on the profile page.
-  const { data: feedData } = friendIds.length
-    ? await supabase
-        .from('wishlists')
-        .select('id, title, slug, occasion, owner_id, owner:profiles!owner_id(username, display_name)')
-        .in('owner_id', friendIds)
-        .in('privacy_level', ['public', 'friends'])
-        .order('created_at', { ascending: false })
-        .limit(50)
-    : { data: [] }
-  const feed = (feedData ?? []) as unknown as FriendList[]
-
-  const btn = { padding: '8px 14px', fontSize: 11 } as const
-  const section = { marginBottom: 40 } as const
+  const requests = (title: string, list: Person[]) => list.length > 0 && (
+    <section className="mb-12" style={{ maxWidth: 720 }}>
+      <h2 className="t-sub mb-3">{title}</h2>
+      <ul className="rows">
+        {list.map(p => (
+          <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-4 pb-1">
+            <Link href={profilePath(p.username)} className="line flex-1" style={{ minWidth: 190 }}>
+              <Face name={nameOf(p)} src={p.avatar_url} />
+              <span className="grow">{nameOf(p)}<span className="muted">@{p.username}</span></span>
+            </Link>
+            <FriendButton short personId={p.id} name={nameOf(p)} friendship={byPerson.get(p.id)!} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 
   return (
-    <div>
-      <div style={{ marginBottom: 32 }}>
-        <div className="rg-mono" style={{ marginBottom: 4 }}>Amigos</div>
-        <h1 className="rg-display" style={{ fontSize: 'clamp(3rem, 6vw, 5rem)' }}>
-          TUS <span className="rg-em">AMIGOS.</span>
-        </h1>
-      </div>
+    <>
+      <h1 className="t-title mb-7">Amigos</h1>
+      {requests('Quieren ser tus amigos', withStatus('received'))}
+      <PeopleSearch inviteUrl={`${SITE_URL}${profilePath(me?.username ?? '')}`} />
 
-      {/* Lists from friends */}
-      <section style={section}>
-        <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Listas de tus amigos</h2>
-        {friendIds.length === 0 ? (
-          <div className="rg-empty">
-            <div className="rg-display" style={{ fontSize: 28, marginBottom: 10 }}>SUMÁ A <span className="rg-em">TU GENTE.</span></div>
-            <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)', margin: '0 auto 20px', maxWidth: 360 }}>
-              Buscalos por nombre o usuario y ves sus listas sin pedir el link.
-            </p>
-            <a href="#buscar-gente" className="rg-btn rg-btn-primary" style={btn}>BUSCAR GENTE ↓</a>
-          </div>
-        ) : feed.length === 0 ? (
-          <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)' }}>Tus amigos todavía no tienen listas públicas.</p>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
-            {feed.map(list => {
-              const username = list.owner?.username
-              if (!username) return null
-              return (
-                <Link
-                  key={list.id}
-                  href={`/${username}/${list.slug}`}
-                  className="rg-card"
-                  style={{ padding: 18, textDecoration: 'none', color: 'inherit' }}
-                >
-                  <div className="rg-mono" style={{ fontSize: 9, marginBottom: 8, color: 'var(--ink-muted)' }}>
-                    {occasionEmoji(list.occasion ?? 'other')} DE {nameOf({ username, display_name: list.owner?.display_name ?? null }).toUpperCase()}
-                  </div>
-                  <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.2 }}>{list.title}</div>
-                </Link>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Requests waiting for us */}
-      {incoming.length > 0 && (
-        <section style={section}>
-          <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Solicitudes para vos</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {incoming.map(f => {
-              const p = people.get(otherId(f))
-              if (!p) return null
-              return (
-                <div key={f.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ fontWeight: 700 }}>{nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span></div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <form action={acceptFriendRequest.bind(null, f.id)}>
-                      <button type="submit" className="rg-btn rg-btn-primary" style={btn}>ACEPTAR</button>
-                    </form>
-                    <form action={removeFriendship.bind(null, f.id)}>
-                      <button type="submit" className="rg-btn rg-btn-ghost" style={btn}>RECHAZAR</button>
-                    </form>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Search */}
-      <section style={section} id="buscar-gente">
-        <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Buscar gente</h2>
-        <form method="get" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-          <input
-            id="buscar-gente-input"
-            name="q"
-            defaultValue={q}
-            placeholder="Nombre o usuario"
-            className="rg-input"
-            style={{ flex: '1 1 240px', padding: '10px 12px' }}
-          />
-          <button type="submit" className="rg-btn rg-btn-primary" style={btn}>BUSCAR</button>
-        </form>
-        {q.length >= 2 && results.length === 0 && (
-          <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)' }}>No encontramos a nadie con ese nombre.</p>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {results.map(p => {
-            const pending = outgoing.some(f => otherId(f) === p.id)
-            return (
-              <div key={p.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                <div style={{ fontWeight: 700 }}>{nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span></div>
-                {pending ? (
-                  <span className="rg-mono" style={{ fontSize: 10 }}>SOLICITUD ENVIADA</span>
-                ) : (
-                  <form action={sendFriendRequest.bind(null, p.id)}>
-                    <button type="submit" className="rg-btn rg-btn-yellow" style={btn}>AGREGAR</button>
-                  </form>
+      {friends.length === 0 ? (
+        <p className="t-lead mb-12" style={{ maxWidth: '30em' }}>Cuando alguien te acepte, vas a ver acá qué quiere y cuándo cumple.</p>
+      ) : (
+        <ul className="friends mb-12">
+          {friends.map(({ person, days, count, shown }) => (
+            <li key={person.id}>
+              <Link href={profilePath(person.username)} className="friend">
+                <span className="line">
+                  <Face name={nameOf(person)} src={person.avatar_url} />
+                  <span className="grow">
+                    {nameOf(person)}
+                    <span className="muted">
+                      {[birthdayNote(person.birthday, days), count === 0 ? 'Todavía no cargó regalos' : `${count} ${count === 1 ? 'regalo' : 'regalos'}`].filter(Boolean).join('. ')}
+                    </span>
+                  </span>
+                </span>
+                {shown.length > 0 && (
+                  <span className="friend-gifts" aria-hidden="true">
+                    {shown.map(({ item, paper }) => (
+                      <span key={item.id}>{taken.has(item.id) ? <Wrapped paper={paper} /> : <GiftPhoto src={item.image_url} name={item.title} />}</span>
+                    ))}
+                  </span>
                 )}
-              </div>
-            )
-          })}
-        </div>
-      </section>
-
-      {/* Friends */}
-      <section style={section}>
-        <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Tus amigos ({accepted.length})</h2>
-        {accepted.length === 0 ? (
-          <div className="rg-empty" style={{ padding: '24px' }}>
-            <p style={{ fontSize: 14, color: 'rgba(15,15,15,0.65)', margin: 0 }}>Todavía no agregaste a nadie.</p>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {accepted.map(f => {
-              const p = people.get(otherId(f))
-              if (!p) return null
-              return (
-                <div key={f.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <Link href={`/${p.username}`} style={{ fontWeight: 700, color: 'inherit', textDecoration: 'none' }}>
-                    {nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span>
-                  </Link>
-                  <form action={removeFriendship.bind(null, f.id)}>
-                    <button type="submit" className="rg-btn rg-btn-ghost" style={btn}>QUITAR</button>
-                  </form>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </section>
-
-      {outgoing.length > 0 && (
-        <section style={section}>
-          <h2 className="rg-mono" style={{ margin: '0 0 12px' }}>Solicitudes enviadas</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {outgoing.map(f => {
-              const p = people.get(otherId(f))
-              if (!p) return null
-              return (
-                <div key={f.id} className="rg-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ fontWeight: 700 }}>{nameOf(p)} <span className="rg-mono" style={{ fontSize: 10, color: 'var(--ink-muted)' }}>@{p.username}</span></div>
-                  <form action={removeFriendship.bind(null, f.id)}>
-                    <button type="submit" className="rg-btn rg-btn-ghost" style={btn}>CANCELAR</button>
-                  </form>
-                </div>
-              )
-            })}
-          </div>
-        </section>
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+
+      {requests('Pedidos que mandaste', withStatus('sent'))}
+    </>
   )
 }

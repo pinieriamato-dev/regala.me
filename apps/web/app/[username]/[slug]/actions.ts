@@ -2,14 +2,13 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { headers } from 'next/headers'
-import { after } from 'next/server'
 import { createServerSupabase } from '@/lib/supabase/server'
-import { notifyOwnerOfClaim } from '@/lib/notify-owner'
 import { z } from 'zod'
 import { trackEvent } from '@/lib/analytics'
 
 type ClaimState = { error?: string; success?: boolean; releaseToken?: string | null } | null
-type ShareState = { error?: string; success?: boolean; releaseToken?: string | null } | null
+type GroupState = { error?: string; success?: boolean; releaseToken?: string } | null
+export type GroupMember = { name: string; me: boolean }
 
 // Gifters type a free-text name; keep it a plausible human name, not a link or markup.
 const nameSchema = z
@@ -29,11 +28,10 @@ const claimSchema = z.object({
 })
 
 // Best-effort per-IP limit. It lives in each function instance's memory, so it slows a script down
-// rather than stopping a distributed one; the per-list check below is enforced against the DB.
+// rather than stopping a distributed one; the check_claim trigger limits how fast a whole list can be taken.
 const IP_WINDOW_MS = 10 * 60_000
-const IP_MAX_CLAIMS = 6
-const LIST_WINDOW_MS = 60_000
-const LIST_MAX_CLAIMS = 10
+// Room for a family on the same wifi sharing one gift.
+const IP_MAX_CLAIMS = 12
 const claimsByIp = new Map<string, number[]>()
 
 function ipAllowed(ip: string): boolean {
@@ -54,6 +52,21 @@ function ipAllowed(ip: string): boolean {
 }
 
 const TOO_MANY = 'Demasiados intentos. Esperá unos minutos y probá de nuevo.'
+const NOT_SAVED = 'No se pudo guardar. Probá de nuevo.'
+
+// What the database answers (check_claim trigger and unique index) → what the gifter reads.
+function claimError(error: { code?: string; message: string }): string {
+  if (error.code === '23505' || error.message === 'gift_taken') return 'Alguien lo eligió recién. Quedan otros sin envolver.'
+  if (error.message === 'gift_shared') return 'Alguien ya está buscando con quién compartirlo. Actualizá la página para sumarte.'
+  if (error.message === 'own_gift') return 'Es tu lista: no te podés regalar algo.'
+  if (error.message === 'too_many') return TOO_MANY
+  return NOT_SAVED
+}
+
+async function requestIp(): Promise<string> {
+  const h = await headers()
+  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown'
+}
 
 // Must match the SQL side: encode(sha256(convert_to(token, 'UTF8')), 'hex')
 function hashReleaseToken(token: string): string {
@@ -70,38 +83,22 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
     return { error: nameIssue?.message ?? 'Datos inválidos.' }
   }
 
-  const h = await headers()
-  const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown'
-  if (!ipAllowed(ip)) return { error: TOO_MANY }
+  if (!ipAllowed(await requestIp())) return { error: TOO_MANY }
 
   const supabase = await createServerSupabase()
 
   const { data: item } = await supabase
     .from('items')
-    .select('id, title, wishlist_id, wishlists!inner(privacy_level)')
+    .select('id, wishlist_id, wishlists!inner(owner_id, privacy_level)')
     .eq('id', parsed.data.item_id)
-    .in('wishlists.privacy_level', ['public', 'link_only'])
+    .in('wishlists.privacy_level', ['public', 'link_only', 'friends'])
     .single()
+  if (!item) return { error: NOT_SAVED }
 
-  if (!item) return { error: 'No se pudo reclamar el regalo. Intentá de nuevo.' }
-
-  const { count: recentOnList, error: countError } = await supabase
-    .from('claims')
-    .select('id, items!inner(wishlist_id)', { count: 'exact', head: true })
-    .eq('items.wishlist_id', item.wishlist_id)
-    .gte('created_at', new Date(Date.now() - LIST_WINDOW_MS).toISOString())
-  // Fail open if the count can't be read: a broken limiter must not block real gifters.
-  if (!countError && (recentOnList ?? 0) >= LIST_MAX_CLAIMS) return { error: TOO_MANY }
-
-  // Once several people have pledged toward a gift, it's shared: a whole-item claim would clash with that.
-  const { count: sharedCount, error: sharedError } = await supabase
-    .from('claims')
-    .select('id', { count: 'exact', head: true })
-    .eq('item_id', parsed.data.item_id)
-    .eq('is_group_gift', true)
-  if (!sharedError && (sharedCount ?? 0) > 0) {
-    return { error: 'Este regalo se está compartiendo entre varios. Sumá un aporte.' }
-  }
+  // Before writing: otherwise the answer would tell the owner whether it's taken.
+  const { data: { user } } = await supabase.auth.getUser()
+  const list = item.wishlists as unknown as { owner_id: string }
+  if (user?.id === list.owner_id) return { error: claimError({ message: 'own_gift' }) }
 
   // The gifter keeps the raw token (localStorage) to undo their claim; the DB only stores its hash.
   const releaseToken = randomUUID()
@@ -121,106 +118,77 @@ export async function claimItem(_prevState: ClaimState, formData: FormData): Pro
     }))
   }
 
-  if (error) {
-    if (error.code === '23505') return { error: '¡Ya alguien lo reclamó! Elegí otro regalo.' }
-    return { error: 'No se pudo reclamar el regalo. Intentá de nuevo.' }
-  }
+  if (error) return { error: claimError(error) }
 
   // Gifters are anonymous, so events group by list rather than by person.
   trackEvent('item_claimed', `list:${item.wishlist_id}`, { wishlist_id: item.wishlist_id })
 
-  after(() => notifyOwnerOfClaim({
-    listId: item.wishlist_id,
-    itemTitle: item.title,
-    claimerName: parsed.data.name,
-  }))
-
   return { success: true, releaseToken: tokenSaved ? releaseToken : null }
 }
 
-// Shared gift: several gifters each pledge a part of an item's price. Nothing is paid in the app;
-// the gifters coordinate the money between them, so this only records who chips in how much.
-export async function pledgeToGift(_prevState: ShareState, formData: FormData): Promise<ShareState> {
+// Shared gift: says "I'm in, I need someone else", or joins whoever said it first. Nothing is paid in the app:
+// they know each other, or got the link from someone in the group, and arrange it on their own.
+export async function joinGift(_prevState: GroupState, formData: FormData): Promise<GroupState> {
   const itemId = z.string().uuid().safeParse(formData.get('item_id'))
-  if (!itemId.success) return { error: 'No se pudo aportar. Intentá de nuevo.' }
+  if (!itemId.success) return { error: NOT_SAVED }
 
   const name = nameSchema.safeParse(formData.get('name') ?? '')
   if (!name.success) return { error: name.error.issues[0]?.message ?? 'Escribí tu nombre.' }
 
-  // LATAM thousands separators are fine ("5.000"); decimals are not.
-  const amountDigits = String(formData.get('amount') ?? '').replace(/[.\s]/g, '')
-  if (!/^\d{1,12}$/.test(amountDigits) || Number(amountDigits) < 1) {
-    return { error: 'Poné un monto entero, sin centavos.' }
-  }
-  const amount = Number(amountDigits)
-
-  const h = await headers()
-  const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown'
-  if (!ipAllowed(ip)) return { error: TOO_MANY }
+  // Only sent by whoever starts the group; the database ignores it for the rest.
+  const size = z.coerce.number().int().min(2).max(20).safeParse(formData.get('size'))
 
   const supabase = await createServerSupabase()
-
-  // Surprise lists never show money raised, so they can't be shared.
   const { data: item } = await supabase
     .from('items')
-    .select('id, price, wishlists!inner(privacy_level, is_surprise)')
+    .select('id, wishlist_id, wishlists!inner(owner_id, privacy_level)')
     .eq('id', itemId.data)
-    .in('wishlists.privacy_level', ['public', 'link_only'])
+    .in('wishlists.privacy_level', ['public', 'link_only', 'friends'])
     .single()
+  if (!item) return { error: NOT_SAVED }
 
   // The embedded list is a single row (many-to-one), though the generated types read it as an array.
-  const list = item?.wishlists as unknown as { is_surprise: boolean } | undefined
-  if (!item || !item.price || !list || list.is_surprise) {
-    return { error: 'No se pudo aportar a este regalo.' }
-  }
-
-  // Read every claim row and split in code: rows written before the is_group_gift default are null.
-  const { data: existing } = await supabase
-    .from('claims')
-    .select('is_group_gift, contribution_amount')
-    .eq('item_id', item.id)
-  const rows = (existing ?? []) as { is_group_gift: boolean | null; contribution_amount: number | null }[]
-  if (rows.some(r => !r.is_group_gift)) return { error: '¡Ya alguien lo reclamó entero!' }
-
-  const raised = rows.reduce((sum, r) => sum + Number(r.contribution_amount ?? 0), 0)
-  const remaining = Math.ceil(Number(item.price) - raised)
-  if (remaining <= 0) return { error: '¡Ya llegó al monto del regalo!' }
-  if (amount > remaining) return { error: `Lo que falta es $${remaining.toLocaleString('es-AR')}.` }
+  const list = item.wishlists as unknown as { owner_id: string }
+  const { data: { user } } = await supabase.auth.getUser()
+  if (user?.id === list.owner_id) return { error: claimError({ message: 'own_gift' }) }
+  if (!ipAllowed(await requestIp())) return { error: TOO_MANY }
 
   const releaseToken = randomUUID()
-  let { error } = await supabase.from('claims').insert({
+  const { error } = await supabase.from('claims').insert({
     item_id: item.id,
     claimer_name: name.data,
     is_group_gift: true,
-    contribution_amount: amount,
+    group_size: size.success ? size.data : null,
     release_token_hash: hashReleaseToken(releaseToken),
   })
-  let tokenSaved = true
+  if (error) return { error: claimError(error) }
 
-  // Column not migrated yet: record the pledge without undo support, same as a whole claim.
-  if (error?.code === 'PGRST204') {
-    tokenSaved = false
-    ;({ error } = await supabase.from('claims').insert({
-      item_id: item.id,
-      claimer_name: name.data,
-      is_group_gift: true,
-      contribution_amount: amount,
-    }))
-  }
+  trackEvent('gift_group_joined', `list:${item.wishlist_id}`, { wishlist_id: item.wishlist_id })
+  return { success: true, releaseToken }
+}
 
-  if (error) {
-    // Until supabase/migrations/20261020182000_group_gift.sql runs, the item-level unique index still blocks a second row.
-    if (error.code === '23505') return { error: 'No se pudo aportar. Puede que el regalo ya esté reclamado.' }
-    return { error: 'No se pudo aportar. Intentá de nuevo.' }
-  }
+const isGiftToken = (itemId: string, token: string) =>
+  z.string().uuid().safeParse(itemId).success && z.string().uuid().safeParse(token).success
 
-  return { success: true, releaseToken: tokenSaved ? releaseToken : null }
+// Who shares a gift. Empty when the token isn't from someone in the group.
+export async function getGroup(itemId: string, token: string): Promise<{ members?: GroupMember[]; error?: string }> {
+  if (!isGiftToken(itemId, token)) return { members: [] }
+  const supabase = await createServerSupabase()
+  const { data, error } = await supabase.rpc('gift_group', { p_item_id: itemId, p_token: token })
+  if (error) return { error: 'No se pudo cargar quiénes están.' }
+  return { members: data as GroupMember[] }
+}
+
+// "Ya estamos todos" wraps the gift before the group is full; the undo opens it for more people.
+export async function closeGroup(itemId: string, token: string, closed: boolean): Promise<{ error?: string }> {
+  if (!isGiftToken(itemId, token)) return { error: NOT_SAVED }
+  const supabase = await createServerSupabase()
+  const { data: done, error } = await supabase.rpc('set_gift_group_closed', { p_item_id: itemId, p_token: token, p_closed: closed })
+  return error || !done ? { error: NOT_SAVED } : {}
 }
 
 export async function releaseClaim(itemId: string, token: string): Promise<{ error?: string }> {
-  if (!z.string().uuid().safeParse(itemId).success || !z.string().uuid().safeParse(token).success) {
-    return { error: 'No se pudo deshacer.' }
-  }
+  if (!isGiftToken(itemId, token)) return { error: 'No se pudo desenvolver.' }
 
   const supabase = await createServerSupabase()
   const { data: released, error } = await supabase.rpc('release_claim', {
@@ -229,6 +197,6 @@ export async function releaseClaim(itemId: string, token: string): Promise<{ err
     p_token: token,
   })
 
-  if (error || !released) return { error: 'No se pudo deshacer. Puede que ya se haya liberado.' }
+  if (error || !released) return { error: 'No se pudo desenvolver. Puede que ya esté libre.' }
   return {}
 }

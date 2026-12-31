@@ -2,10 +2,7 @@ import type { NextConfig } from 'next'
 
 const config: NextConfig = {
   transpilePackages: ['shared'],
-  // View Transitions between list cards and list headers. Browsers without the API just skip the animation.
-  experimental: {
-    viewTransition: true,
-  },
+  // Don't turn on experimental.viewTransition: with it React lost taps made while the list was saving (7 of 60).
 }
 
 export default config

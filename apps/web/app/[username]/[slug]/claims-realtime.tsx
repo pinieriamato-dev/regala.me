@@ -9,7 +9,7 @@ const MAX_FILTERED_ITEMS = 100
 const REFRESH_DEBOUNCE_MS = 400
 
 type Props = {
-  // False for the owner's own surprise list: they must never get live claim data.
+  // False for the owner: they must never get live claim data.
   enabled: boolean
   itemIds: string[]
   supabaseUrl: string
@@ -42,6 +42,12 @@ export default function ClaimsRealtime({ enabled, itemIds, supabaseUrl, supabase
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'claims', filter: `item_id=in.(${idsKey})` },
+        refresh,
+      )
+      // A shared gift was completed or opened again.
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'claims', filter: `item_id=in.(${idsKey})` },
         refresh,
       )
       // Deletes carry only the primary key, so they can't be filtered to this list: any release refreshes the page.

@@ -3,18 +3,29 @@
 import { createServerSupabase } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import { createSlug } from 'shared'
+import { PAPERS, createSlug, isFavourite, sortGifts, type Item, type PaperId } from 'shared'
 import { z } from 'zod'
 import { trackEvent } from '@/lib/analytics'
 import { parseEmail, parseInstagram, parsePhone, parseUsername } from '@/lib/profile-fields'
+
+const PAPER_IDS = PAPERS.map(p => p.id) as [PaperId, ...PaperId[]]
+
+// PostgREST's answer when a column doesn't exist yet: supabase/migrations/20261230120000_wishlist_paper.sql not applied.
+const MISSING_COLUMN = 'PGRST204'
 
 const createWishlistSchema = z.object({
   title:         z.string().min(1, 'El nombre es obligatorio').max(120),
   occasion:      z.string().max(50).optional().transform(v => v || null),
   occasion_date: z.string().max(20).optional().transform(v => v || null),
   currency:      z.enum(['ARS','BRL','MXN','CLP','COP','UYU','PEN','USD']).default('ARS'),
-  is_surprise:   z.boolean().default(false),
   privacy_level: z.enum(['public','link_only','private','friends']).default('public'),
+  paper:         z.enum(PAPER_IDS).optional(),
+})
+
+const updateWishlistSchema = z.object({
+  title:         z.string().trim().min(1, 'Ponele un nombre a la lista.').max(120, 'El nombre es muy largo.'),
+  occasion_date: z.string().max(20).transform(v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)),
+  privacy_level: z.enum(['public', 'link_only', 'private', 'friends']),
 })
 
 const addItemSchema = z.object({
@@ -51,6 +62,12 @@ const addItemSchema = z.object({
   priority: z.coerce.number().int().min(1).max(3).default(1),
 })
 
+// "Mi lista" is edited on /dashboard and the others on their own page.
+function revalidateList(listId: string) {
+  revalidatePath('/dashboard')
+  revalidatePath(`/dashboard/${listId}`)
+}
+
 export type CreateWishlistResult = { error: string } | { redirectTo: string } | null
 
 export async function createWishlist(_prevState: CreateWishlistResult, formData: FormData): Promise<CreateWishlistResult> {
@@ -63,32 +80,22 @@ export async function createWishlist(_prevState: CreateWishlistResult, formData:
     occasion:      formData.get('occasion') ?? undefined,
     occasion_date: formData.get('occasion_date') ?? undefined,
     currency:      formData.get('currency') ?? undefined,
-    is_surprise:   formData.get('is_surprise') === 'on',
     privacy_level: formData.get('privacy_level') ?? undefined,
+    paper:         formData.get('paper') ?? undefined,
   })
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Datos inválidos.' }
 
-  const { title, occasion, occasion_date, currency, is_surprise, privacy_level } = parsed.data
-  const slug = createSlug(title)
+  const { title, occasion, occasion_date, currency, privacy_level, paper } = parsed.data
+  const row = { owner_id: user.id, title, slug: createSlug(title), occasion, occasion_date, currency, privacy_level }
 
-  const { data: list, error } = await supabase
-    .from('wishlists')
-    .insert({
-      owner_id: user.id,
-      title,
-      slug,
-      occasion,
-      occasion_date,
-      currency,
-      is_surprise,
-      privacy_level,
-    })
-    .select('id')
-    .single()
+  let { data: list, error } = await supabase.from('wishlists').insert({ ...row, paper }).select('id').single()
+  if (error?.code === MISSING_COLUMN) {
+    ;({ data: list, error } = await supabase.from('wishlists').insert(row).select('id').single())
+  }
 
-  if (error) return { error: 'No se pudo crear la lista. Intentá de nuevo.' }
+  if (error || !list) return { error: 'No se pudo crear la lista. Probá de nuevo.' }
 
-  trackEvent('list_created', user.id, { occasion, currency, is_surprise, privacy_level })
+  trackEvent('list_created', user.id, { occasion, currency, privacy_level })
   revalidatePath('/dashboard')
   return { redirectTo: `/dashboard/${list.id}` }
 }
@@ -178,18 +185,41 @@ export async function updateProfile(_prevState: ProfileState, formData: FormData
   return { notice }
 }
 
-export async function updateSurprise(listId: string, isSurprise: boolean) {
+// Name, date and who can see it: everything in the list's settings.
+export async function updateWishlist(listId: string, formData: FormData): Promise<{ error?: string }> {
   const supabase = await createServerSupabase()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/auth')
 
-  await supabase
-    .from('wishlists')
-    .update({ is_surprise: isSurprise })
-    .eq('id', listId)
-    .eq('owner_id', user.id)
+  const parsed = updateWishlistSchema.safeParse({
+    title:         formData.get('title') ?? '',
+    occasion_date: formData.get('occasion_date') ?? '',
+    privacy_level: formData.get('privacy_level'),
+  })
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Revisá los datos.' }
 
-  revalidatePath(`/dashboard/${listId}`)
+  const { data, error } = await supabase
+    .from('wishlists').update(parsed.data).eq('id', listId).eq('owner_id', user.id).select('id')
+  if (error || !data?.length) return { error: 'No se pudo guardar. Probá de nuevo.' }
+
+  revalidateList(listId)
+  return {}
+}
+
+export async function updatePaper(listId: string, paper: PaperId): Promise<{ error?: string }> {
+  const supabase = await createServerSupabase()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) redirect('/auth')
+
+  const parsed = z.enum(PAPER_IDS).safeParse(paper)
+  if (!parsed.success) return { error: 'Ese papel no existe.' }
+
+  const { data, error } = await supabase
+    .from('wishlists').update({ paper: parsed.data }).eq('id', listId).eq('owner_id', user.id).select('id')
+  if (error || !data?.length) return { error: 'No se pudo guardar el papel. Probá de nuevo.' }
+
+  revalidateList(listId)
+  return {}
 }
 
 export async function updatePrivacy(listId: string, privacyLevel: 'public' | 'link_only' | 'private' | 'friends') {
@@ -203,7 +233,7 @@ export async function updatePrivacy(listId: string, privacyLevel: 'public' | 'li
     .eq('id', listId)
     .eq('owner_id', user.id)
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function mergeWishlists(sourceId: string, targetId: string): Promise<{ error: string } | undefined> {
@@ -251,8 +281,7 @@ export async function mergeWishlists(sourceId: string, targetId: string): Promis
   if (countError || left !== 0) return failed
 
   await supabase.from('wishlists').delete().eq('id', sourceId).eq('owner_id', user.id)
-  revalidatePath('/dashboard')
-  revalidatePath(`/dashboard/${targetId}`)
+  revalidateList(targetId)
   redirect(`/dashboard/${targetId}?merged=1`)
 }
 
@@ -275,7 +304,7 @@ export async function addItem(listId: string, formData: FormData): Promise<{ err
 
   const { data: ownedList } = await supabase
     .from('wishlists').select('id').eq('id', listId).eq('owner_id', user.id).single()
-  if (!ownedList) return { error: 'No se pudo agregar el ítem. Recargá la página e intentá de nuevo.' }
+  if (!ownedList) return { error: 'No se pudo agregar el regalo. Recargá la página y probá de nuevo.' }
 
   const parsed = addItemSchema.safeParse({
     title:       formData.get('title'),
@@ -285,7 +314,7 @@ export async function addItem(listId: string, formData: FormData): Promise<{ err
     image_url:   formData.get('image_url'),
     priority:    formData.get('priority'),
   })
-  if (!parsed.success) return { error: 'Revisá los datos del ítem e intentá de nuevo.' }
+  if (!parsed.success) return { error: 'Revisá los datos del regalo y probá de nuevo.' }
 
   const { data: topItem } = await supabase
     .from('items')
@@ -301,7 +330,7 @@ export async function addItem(listId: string, formData: FormData): Promise<{ err
     sort_order: (topItem?.sort_order ?? -1) + 1,
   })
 
-  if (insertError) return { error: 'No se pudo agregar el ítem. Intentá de nuevo.' }
+  if (insertError) return { error: 'No se pudo agregar el regalo. Probá de nuevo.' }
 
   trackEvent('item_added', user.id, {
     priority: parsed.data.priority,
@@ -309,7 +338,7 @@ export async function addItem(listId: string, formData: FormData): Promise<{ err
     has_url: parsed.data.url !== null,
   })
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function editItem(itemId: string, listId: string, formData: FormData): Promise<{ error?: string } | undefined> {
@@ -319,7 +348,7 @@ export async function editItem(itemId: string, listId: string, formData: FormDat
 
   const { data: ownedList } = await supabase
     .from('wishlists').select('id').eq('id', listId).eq('owner_id', user.id).single()
-  if (!ownedList) return { error: 'No se pudo guardar el ítem. Recargá la página e intentá de nuevo.' }
+  if (!ownedList) return { error: 'No se pudo guardar el regalo. Recargá la página y probá de nuevo.' }
 
   const parsed = addItemSchema.safeParse({
     title:       formData.get('title'),
@@ -329,7 +358,7 @@ export async function editItem(itemId: string, listId: string, formData: FormDat
     image_url:   formData.get('image_url'),
     priority:    formData.get('priority'),
   })
-  if (!parsed.success) return { error: 'Revisá los datos del ítem e intentá de nuevo.' }
+  if (!parsed.success) return { error: 'Revisá los datos del regalo y probá de nuevo.' }
 
   const { error: updateError } = await supabase.from('items').update({
     title:       parsed.data.title,
@@ -339,9 +368,9 @@ export async function editItem(itemId: string, listId: string, formData: FormDat
     image_url:   parsed.data.image_url,
     priority:    parsed.data.priority,
   }).eq('id', itemId).eq('wishlist_id', listId)
-  if (updateError) return { error: 'No se pudo guardar el ítem. Intentá de nuevo.' }
+  if (updateError) return { error: 'No se pudo guardar el regalo. Probá de nuevo.' }
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function deleteItem(itemId: string, listId: string) {
@@ -355,7 +384,7 @@ export async function deleteItem(itemId: string, listId: string) {
 
   await supabase.from('items').delete().eq('id', itemId).eq('wishlist_id', listId)
 
-  revalidatePath(`/dashboard/${listId}`)
+  revalidateList(listId)
 }
 
 export async function moveItem(itemId: string, listId: string, direction: 'up' | 'down') {
@@ -367,14 +396,16 @@ export async function moveItem(itemId: string, listId: string, direction: 'up' |
     .from('wishlists').select('id').eq('id', listId).eq('owner_id', user.id).single()
   if (!ownedList) return
 
-  const { data: items } = await supabase
-    .from('items').select('id, sort_order').eq('wishlist_id', listId)
-    .order('sort_order').order('created_at')
-  if (!items) return
+  const { data } = await supabase
+    .from('items').select('id, sort_order, priority, created_at').eq('wishlist_id', listId)
+  if (!data) return
+  const items = sortGifts(data as Pick<Item, 'id' | 'sort_order' | 'priority' | 'created_at'>[])
 
   const index = items.findIndex((item) => item.id === itemId)
   const swapWith = direction === 'up' ? index - 1 : index + 1
   if (index === -1 || swapWith < 0 || swapWith >= items.length) return
+  // Favourites always go first, so a gift only moves among its own kind.
+  if (isFavourite(items[index]) !== isFavourite(items[swapWith])) return
 
   // Renumber the whole list. Swapping two values would do nothing if sort_order already has ties.
   const reordered = [...items]
@@ -386,22 +417,5 @@ export async function moveItem(itemId: string, listId: string, direction: 'up' |
       .map((row) => supabase.from('items').update({ sort_order: row.to }).eq('id', row.id))
   )
 
-  revalidatePath(`/dashboard/${listId}`)
-}
-
-export async function releaseClaim(itemId: string, listId: string): Promise<{ error?: string }> {
-  const supabase = await createServerSupabase()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) redirect('/auth')
-
-  const { data: ownedList } = await supabase
-    .from('wishlists').select('id').eq('id', listId).eq('owner_id', user.id).single()
-  if (!ownedList) return { error: 'No se pudo liberar.' }
-
-  // SECURITY DEFINER function that checks ownership (docs/sql/2026-10-19-claim-release.sql).
-  const { data: released, error } = await supabase.rpc('release_claim_as_owner', { p_item_id: itemId })
-  if (error || !released) return { error: 'No se pudo liberar. Probá de nuevo.' }
-
-  revalidatePath(`/dashboard/${listId}`)
-  return {}
+  revalidateList(listId)
 }

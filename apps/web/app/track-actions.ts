@@ -17,7 +17,7 @@ export async function trackLinkClick(event: 'list_shared' | 'signup_from_gifter_
     if (!user) return
     const { data: list } = await supabase.from('wishlists').select('id').eq('id', listId).maybeSingle()
     if (!list) return
-    trackEvent('list_shared', user.id, { wishlist_id: listId, channel: 'whatsapp' })
+    trackEvent('list_shared', user.id, { wishlist_id: listId })
     return
   }
 

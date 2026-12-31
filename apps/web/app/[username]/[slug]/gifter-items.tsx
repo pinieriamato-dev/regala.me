@@ -1,23 +1,32 @@
 'use client'
 
-import { useState, useCallback, useEffect, useRef, useTransition, type CSSProperties } from 'react'
-import { formatPrice, type Item } from 'shared'
-import ClaimButton from './claim-button'
-import PledgeButton from './pledge-button'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { currentPrice, formatPrice, isFavourite, type Item, type PaperId } from 'shared'
+import GiftPhoto from '@/components/GiftPhoto'
+import Wrapped from '@/components/Wrapped'
+import { useSettle } from '@/lib/use-settle'
+import type { Group } from '@/lib/gifts'
+import GiftSheet, { lookingFor, type GiftState } from './gift-sheet'
 import { releaseClaim } from './actions'
+import { NO_CONNECTION } from '@/lib/use-form-action'
 
 type Props = {
+  // Already in the order to show (sortGifts).
   items: Item[]
   claimedIds: string[]
   currency: string
-  // Owner looking at their own surprise list: the server sends no claim data, so hide claim UI too.
-  ownerSurpriseView: boolean
-  // Amount already pledged per item by shared-gift gifters. Empty on surprise lists.
-  raised: Record<string, number>
-  // False on surprise lists: a shared gift would show how much was raised.
-  sharesOpen: boolean
+  paper: PaperId
+  ownerName: string
+  // The server sends the owner no claim data at all, so nothing here can leak it.
+  ownerView: boolean
+  // Item id → who is looking for someone to share it with.
+  groups: Record<string, Group>
+  canShare: boolean
+  demo?: boolean
 }
 
+const NOBODY: Group = { names: [], size: null }
 const tokenKey = (itemId: string) => `regalame:claim:${itemId}`
 
 function readToken(itemId: string): string | null {
@@ -29,299 +38,177 @@ function writeToken(itemId: string, token: string | null) {
     else localStorage.removeItem(tokenKey(itemId))
   } catch {}
 }
-
-// Paper squares that burst out of the stamp when this browser claims a gift. Pure CSS, invisible to assistive tech.
-function Confetti() {
-  return (
-    <span className="rg-confetti" aria-hidden="true">
-      {Array.from({ length: 14 }, (_, i) => (
-        <i key={i} style={{
-          '--a': `${(i / 14) * 360}deg`,
-          '--d': `${48 + (i % 3) * 18}px`,
-          '--c': ['var(--yellow)', 'var(--red)', 'var(--green)', 'var(--paper)'][i % 4],
-        } as CSSProperties} />
-      ))}
-    </span>
-  )
+function without<T>(record: Record<string, T>, id: string): Record<string, T> {
+  const next = { ...record }
+  delete next[id]
+  return next
 }
 
-export default function GifterItems({ items, claimedIds, currency, ownerSurpriseView, raised, sharesOpen }: Props) {
-  const [localClaimed, setLocalClaimed] = useState<Set<string>>(() => new Set(claimedIds))
-  // Items this browser claimed → undo token (null when the claim can't be undone).
-  const [mine,         setMine]         = useState<Record<string, string | null>>({})
-  const [justClaimed,  setJustClaimed]  = useState<Set<string>>(new Set())
-  // Items another gifter claimed while the page was open: their title gets the live strike-through.
-  const [liveFresh,    setLiveFresh]    = useState<Set<string>>(new Set())
-  const [lastClaimed,  setLastClaimed]  = useState<string | null>(null)
-  const [brokenImages, setBrokenImages] = useState<Set<string>>(new Set())
-  // Bumped on undo so the claim and pledge buttons remount with fresh action state.
-  const [cycles,       setCycles]       = useState<Record<string, number>>({})
-  const [undoError,    setUndoError]    = useState<{ id: string; message: string } | null>(null)
-  const [undoPending,  startUndo]       = useTransition()
-  const prevClaimed = useRef<Set<string> | null>(null)
-  const claimedRefs = useRef<Record<string, HTMLDivElement | null>>({})
+export default function GifterItems({ items, claimedIds, currency, paper, ownerName, ownerView, groups: serverGroups, canShare, demo = false }: Props) {
+  const [claimed, setClaimed] = useState<Set<string>>(() => new Set(claimedIds))
+  // Gifts this browser took → undo token (null when it can't be undone).
+  const [mine, setMine] = useState<Record<string, string | null>>({})
+  // Wrapped while the page is open, by this person or by someone else: they play the wrapping.
+  const [fresh, setFresh] = useState<Set<string>>(new Set())
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [undoError, setUndoError] = useState<string | null>(null)
+  const [undoPending, startUndo] = useTransition()
+  const [groups, setGroups] = useState(serverGroups)
+  const router = useRouter()
+  const settle = useSettle()
+  const seen = useRef<Set<string> | null>(null)
 
   // Server refreshes (live claims) carry the authoritative set; follow them.
   useEffect(() => {
-    const prev = prevClaimed.current
-    prevClaimed.current = new Set(claimedIds)
-    setLocalClaimed(new Set(claimedIds))
-    if (!prev) return
-    const added = claimedIds.filter(id => !prev.has(id))
-    if (added.length) setLiveFresh(new Set(added))
+    const before = seen.current
+    seen.current = new Set(claimedIds)
+    setClaimed(new Set(claimedIds))
+    if (before) setFresh(prev => new Set([...prev, ...claimedIds.filter(id => !before.has(id))]))
   }, [claimedIds])
 
-  // Tokens for whole claims and for pledges, which don't mark the item as claimed.
+  useEffect(() => setGroups(serverGroups), [serverGroups])
+
+  // A link to one gift (?regalo=…), sent by someone looking for company, opens it.
   useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('regalo')
+    if (id && items.some(i => i.id === id)) setOpenId(id)
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Tokens for whole gifts and for shared ones, which aren't taken until the group is complete.
+  useEffect(() => {
+    if (demo) return
     const found: Record<string, string> = {}
     for (const { id } of items) {
       const token = readToken(id)
       if (token) found[id] = token
     }
     if (Object.keys(found).length) setMine(prev => ({ ...found, ...prev }))
-  }, [items])
+  }, [items, demo])
 
-  // The claim button unmounts on success, so focus moves to the thank-you card instead of falling to <body>.
-  useEffect(() => {
-    if (lastClaimed) claimedRefs.current[lastClaimed]?.focus()
-  }, [lastClaimed])
+  const refresh = useCallback(() => {
+    if (demo) return
+    router.refresh()
+    settle()
+  }, [demo, router, settle])
 
-  const handleClaimed = useCallback((itemId: string, releaseToken: string | null) => {
-    writeToken(itemId, releaseToken)
-    setLocalClaimed(prev => new Set([...prev, itemId]))
-    setMine(prev => ({ ...prev, [itemId]: releaseToken }))
-    setJustClaimed(prev => new Set([...prev, itemId]))
-    setLastClaimed(itemId)
-  }, [])
+  const handleClaimed = (id: string, token: string | null) => {
+    if (!demo) writeToken(id, token)
+    setMine(prev => ({ ...prev, [id]: token }))
+    setClaimed(prev => new Set([...prev, id]))
+    setFresh(prev => new Set([...prev, id]))
+  }
 
-  // A pledge keeps the item open for others: only the undo token is kept, not a claimed state.
-  const handlePledged = useCallback((itemId: string, releaseToken: string | null) => {
-    if (releaseToken) writeToken(itemId, releaseToken)
-    setMine(prev => ({ ...prev, [itemId]: releaseToken }))
-  }, [])
+  // Joining wraps the gift only when it completes the group.
+  const handleJoined = (id: string, token: string, name: string, startSize: number) => {
+    const { names: before, size } = groups[id] ?? { names: [], size: startSize }
+    const names = [...before, name]
+    if (!demo) writeToken(id, token)
+    setMine(prev => ({ ...prev, [id]: token }))
+    setGroups(prev => ({ ...prev, [id]: { names, size } }))
+    if (size && names.length >= size) {
+      setClaimed(prev => new Set([...prev, id]))
+      setFresh(prev => new Set([...prev, id]))
+    }
+    refresh()
+  }
 
-  const handleUndo = (itemId: string) => {
-    const token = mine[itemId]
+  const handleClosed = (id: string, closed: boolean, names: string[]) => {
+    setClaimed(prev => { const next = new Set(prev); if (closed) next.add(id); else next.delete(id); return next })
+    if (closed) setFresh(prev => new Set([...prev, id]))
+    setGroups(prev => ({
+      ...prev,
+      // Reopening a full group makes room for one more, as in the database.
+      [id]: { names, size: closed ? prev[id]?.size ?? null : Math.max(prev[id]?.size ?? 0, names.length + 1) },
+    }))
+    refresh()
+  }
+
+  // The token no longer belongs to anyone on this gift.
+  const forget = (id: string) => {
+    if (!demo) writeToken(id, null)
+    setMine(prev => without(prev, id))
+  }
+
+  const handleUndo = (id: string) => {
+    const token = mine[id]
     if (!token) return
     setUndoError(null)
     startUndo(async () => {
-      const res = await releaseClaim(itemId, token)
-      if (res.error) {
-        setUndoError({ id: itemId, message: res.error })
-        return
+      if (!demo) {
+        const res = await releaseClaim(id, token).catch(() => ({ error: NO_CONNECTION }))
+        if (res.error) { setUndoError(res.error); return }
+        writeToken(id, null)
       }
-      writeToken(itemId, null)
-      setLocalClaimed(prev => { const next = new Set(prev); next.delete(itemId); return next })
-      setMine(prev => { const next = { ...prev }; delete next[itemId]; return next })
-      setJustClaimed(prev => { const next = new Set(prev); next.delete(itemId); return next })
-      setLastClaimed(null)
-      setCycles(prev => ({ ...prev, [itemId]: (prev[itemId] ?? 0) + 1 }))
+      setClaimed(prev => { const next = new Set(prev); next.delete(id); return next })
+      setFresh(prev => { const next = new Set(prev); next.delete(id); return next })
+      setMine(prev => without(prev, id))
+      setGroups(prev => (prev[id]?.names.length > 1 ? { ...prev, [id]: { ...prev[id], names: prev[id].names.slice(0, -1) } } : without(prev, id)))
+      refresh()
     })
   }
 
-  const claimedSet = localClaimed
-  const available  = items.length - localClaimed.size
+  const stateOf = (id: string): GiftState => (!claimed.has(id) ? 'free' : id in mine ? 'mine' : 'taken')
+  const open = items.find(i => i.id === openId)
+  const favourites = items.filter(isFavourite).length
 
   return (
-    <div>
-      {/* Stats bar — updates in real time as items are claimed. Hidden in the owner's surprise view. */}
-      {!ownerSurpriseView && (
-        <div role="status" aria-live="polite" style={{
-          display: 'flex', gap: 20, padding: '10px 14px', marginBottom: 16,
-          background: 'var(--yellow)', border: '2px solid var(--ink)',
-          boxShadow: 'var(--shadow-sm)',
-        }}>
-          <div>
-            <div className="rg-mono" style={{ fontSize: 9, marginBottom: 1 }}>DISPONIBLES</div>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, lineHeight: 1 }}>{available}</div>
-          </div>
-          <div style={{ width: 2, background: 'var(--ink)' }} />
-          <div>
-            <div className="rg-mono" style={{ fontSize: 9, marginBottom: 1 }}>RECLAMADOS</div>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, lineHeight: 1 }}>{localClaimed.size}</div>
-          </div>
-        </div>
+    <>
+      <div className="tiles">
+        {items.map((item, index) => {
+          const state = stateOf(item.id)
+          const price = currentPrice(item)
+          const favourite = isFavourite(item)
+          const meta = [
+            price ? `$${formatPrice(price, currency)}${currency !== 'ARS' ? ` ${currency}` : ''}` : null,
+            !groups[item.id] ? null : item.id in mine ? 'Estás buscando con quién compartirlo' : lookingFor(groups[item.id]),
+            favourite ? (favourites > 1 ? 'De lo que más quiere' : 'Es lo que más quiere') : null,
+          ].filter(Boolean).join('. ')
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`tile${index === 0 && favourite && items.length > 1 ? ' is-first' : ''}`}
+              onClick={() => { setUndoError(null); setOpenId(item.id) }}
+            >
+              <span className="tile-photo">
+                {state === 'free'
+                  ? <GiftPhoto src={item.image_url} name={item.title} eager={index < 4} />
+                  : <Wrapped paper={paper} fresh={fresh.has(item.id)} tag={state === 'mine' ? 'Lo regalás vos' : 'Ya lo regalan'} />}
+              </span>
+              {/* Without a photo the name is already written where the photo goes. */}
+              {(item.image_url || state !== 'free') && <span className="tile-name">{item.title}</span>}
+              {state === 'free' && meta && <span className="tile-meta">{meta}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      {open && (
+        <GiftSheet
+          key={open.id}
+          item={open}
+          state={stateOf(open.id)}
+          fresh={fresh.has(open.id)}
+          paper={paper}
+          currency={currency}
+          ownerName={ownerName}
+          ownerView={ownerView}
+          group={groups[open.id] ?? NOBODY}
+          canShare={canShare}
+          token={mine[open.id] ?? null}
+          undoPending={undoPending}
+          undoError={undoError}
+          demo={demo}
+          onClaimed={token => handleClaimed(open.id, token)}
+          onJoined={(token, name, size) => handleJoined(open.id, token, name, size)}
+          onClosed={(closed, names) => handleClosed(open.id, closed, names)}
+          onForget={() => forget(open.id)}
+          onUndo={() => handleUndo(open.id)}
+          onClose={() => setOpenId(null)}
+        />
       )}
-
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {items.map((item, index) => {
-        const claimed     = claimedSet.has(item.id)
-        const isMine      = item.id in mine
-        const isJust      = justClaimed.has(item.id)
-        const strikeLive  = liveFresh.has(item.id) && !isJust
-        const showImage   = /^https?:\/\//i.test(item.image_url ?? '') && !brokenImages.has(item.id)
-        const raisedSoFar = raised[item.id] ?? 0
-        const remaining   = item.price ? Math.ceil(item.price - raisedSoFar) : 0
-
-        return (
-          <article key={item.id} aria-label={`${item.title}${claimed ? ', reclamado' : ', disponible'}`}
-            className={isJust ? 'rg-thud' : 'rg-rise'}
-            style={{
-              padding: 16,
-              background: claimed ? 'rgba(15,15,15,0.04)' : 'var(--paper)',
-              border: `2px solid ${claimed ? 'rgba(15,15,15,0.25)' : 'var(--ink)'}`,
-              boxShadow: claimed ? 'none' : 'var(--shadow-sm)',
-              position: 'relative',
-              '--i': Math.min(index, 8),
-            } as CSSProperties}>
-            {claimed ? (
-              <div
-                ref={(el) => { claimedRefs.current[item.id] = el }}
-                role={isJust ? 'status' : undefined}
-                tabIndex={isJust ? -1 : undefined}
-              >
-                {isJust && <Confetti />}
-                <span className={`rg-sticker rg-sticker-green${isJust ? ' is-stamped' : ''}`} style={{ marginBottom: 6, display: 'inline-block' }}>
-                  {isJust ? '✓ TE ENCARGÁS VOS' : isMine ? '✓ LO RECLAMASTE VOS' : '✓ RECLAMADO'}
-                </span>
-                <p style={{ fontSize: 14, color: 'var(--ink-muted)', margin: 0, textDecoration: strikeLive ? 'none' : 'line-through' }}>
-                  <span className={strikeLive ? 'rg-strike' : undefined}>{item.title}</span>
-                </p>
-                {item.price && (
-                  <p style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-muted)', marginTop: 3 }}>
-                    ~{currency} {formatPrice(item.price, currency)}
-                  </p>
-                )}
-                {isMine && mine[item.id] && (
-                  <button
-                    type="button"
-                    onClick={() => handleUndo(item.id)}
-                    disabled={undoPending}
-                    className="rg-mono"
-                    style={{
-                      background: 'none', border: 'none', cursor: undoPending ? 'default' : 'pointer',
-                      fontSize: 10, color: 'var(--ink)', marginTop: 8,
-                      padding: '6px 0', textDecoration: 'underline', minHeight: 32,
-                    }}
-                  >
-                    {undoPending ? '...' : '¿TE EQUIVOCASTE? DESHACER'}
-                  </button>
-                )}
-                {undoError?.id === item.id && (
-                  <p style={{ fontSize: 11, color: 'var(--red-ink)', fontWeight: 700, margin: '4px 0 0' }}>{undoError.message}</p>
-                )}
-                {isJust && (
-                  <a
-                    href="/auth?mode=signup"
-                    style={{
-                      display: 'block', padding: '12px 14px', marginTop: 10,
-                      background: 'var(--yellow)', border: '2px solid var(--ink)', boxShadow: 'var(--shadow-sm)',
-                      fontSize: 11, fontFamily: 'var(--font-display)', textDecoration: 'none', color: 'var(--ink)',
-                      textTransform: 'uppercase', letterSpacing: -0.3,
-                    }}
-                  >
-                    ¡GRACIAS! ¿SE VIENE TU CUMPLE?<br />
-                    <span style={{ fontFamily: 'var(--font-body)', fontWeight: 700, fontSize: 10 }}>
-                      Armá tu lista en 2 min →
-                    </span>
-                  </a>
-                )}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                {showImage ? (
-                  <img
-                    src={item.image_url!}
-                    alt=""
-                    width={80}
-                    height={80}
-                    loading="lazy"
-                    decoding="async"
-                    style={{ width: 80, height: 80, objectFit: 'cover', border: '2px solid var(--ink)', flexShrink: 0 }}
-                    onError={() => setBrokenImages(prev => new Set([...prev, item.id]))}
-                  />
-                ) : (
-                  <div className="rg-img-ph" aria-hidden="true" style={{
-                    width: 80, height: 80, flexShrink: 0,
-                    fontFamily: 'var(--font-display)', fontSize: 28, color: 'var(--ink)',
-                  }}>
-                    {item.title.charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-                    <p style={{ fontWeight: 800, fontSize: 15, margin: 0, lineHeight: 1.3 }}>{item.title}</p>
-                    {item.priority === 3 && (
-                      <span className="rg-sticker rg-sticker-red" style={{ flexShrink: 0 }}>ESENCIAL</span>
-                    )}
-                    {item.priority === 2 && (
-                      <span className="rg-sticker" style={{ flexShrink: 0 }}>ME GUSTA</span>
-                    )}
-                  </div>
-                  {item.description && (
-                    <p style={{ fontSize: 12, color: 'rgba(15,15,15,0.65)', margin: '0 0 8px 0', lineHeight: 1.45 }}>
-                      {item.description}
-                    </p>
-                  )}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, flexWrap: 'wrap', gap: 8 }}>
-                    {item.price ? (
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700 }}>
-                        ~{currency} {formatPrice(item.price, currency)}
-                      </div>
-                    ) : <div />}
-                    <div style={{ display: 'flex', flex: '1 1 100%', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, alignItems: 'flex-start', minWidth: 0 }}>
-                      {/^https?:\/\//i.test(item.url ?? '') && (
-                        <a href={item.url!} target="_blank" rel="noopener noreferrer"
-                          className="rg-btn rg-btn-ghost"
-                          style={{ padding: '7px 12px', fontSize: 11 }}>
-                          VER PRODUCTO
-                        </a>
-                      )}
-                      {!ownerSurpriseView && (
-                        <ClaimButton key={`${item.id}-${cycles[item.id] ?? 0}`} itemId={item.id} onClaimed={handleClaimed} />
-                      )}
-                    </div>
-                  </div>
-                  {sharesOpen && !ownerSurpriseView && item.price && remaining > 0 && (
-                    <div style={{ marginTop: 10, paddingTop: 10, borderTop: '2px dashed var(--ink)' }}>
-                      <p className="rg-mono" style={{ fontSize: 9, margin: '0 0 6px' }}>
-                        REGALO COMPARTIDO · {formatPrice(raisedSoFar, currency)} DE {formatPrice(item.price, currency)}
-                      </p>
-                      <div
-                        role="progressbar"
-                        aria-label="Lo juntado para este regalo"
-                        aria-valuemin={0}
-                        aria-valuemax={item.price}
-                        aria-valuenow={Math.min(raisedSoFar, item.price)}
-                        aria-valuetext={`${formatPrice(raisedSoFar, currency)} de ${formatPrice(item.price, currency)}`}
-                        style={{ height: 8, border: '2px solid var(--ink)', background: 'var(--paper)', marginBottom: 8 }}
-                      >
-                        <div style={{ height: '100%', width: `${Math.min(100, (raisedSoFar / item.price) * 100)}%`, background: 'var(--green)' }} />
-                      </div>
-                      <PledgeButton
-                        key={`${item.id}-${cycles[item.id] ?? 0}`}
-                        itemId={item.id}
-                        remaining={remaining}
-                        currency={currency}
-                        onPledged={handlePledged}
-                      />
-                      {mine[item.id] && (
-                        <button
-                          type="button"
-                          onClick={() => handleUndo(item.id)}
-                          disabled={undoPending}
-                          className="rg-mono"
-                          style={{
-                            background: 'none', border: 'none', cursor: undoPending ? 'default' : 'pointer',
-                            fontSize: 10, color: 'var(--ink)', marginTop: 8,
-                            padding: '6px 0', textDecoration: 'underline', minHeight: 32, display: 'block',
-                          }}
-                        >
-                          {undoPending ? '...' : '¿TE EQUIVOCASTE CON TU APORTE? DESHACER'}
-                        </button>
-                      )}
-                      {undoError?.id === item.id && (
-                        <p style={{ fontSize: 11, color: 'var(--red-ink)', fontWeight: 700, margin: '4px 0 0' }}>{undoError.message}</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </article>
-        )
-      })}
-    </div>
-  </div>
+    </>
   )
 }

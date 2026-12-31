@@ -1,6 +1,7 @@
 import { createServerSupabase } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import Link from 'next/link'
+import { signOut } from '@/app/auth/actions'
+import ShareActions from '@/components/ShareActions'
 import ProfileForm from './profile-form'
 
 export default async function ProfilePage() {
@@ -20,17 +21,24 @@ export default async function ProfilePage() {
     .eq('id', user.id)
     .maybeSingle()
 
+  const url = profile?.username
+    ? `${process.env.NEXT_PUBLIC_SITE_URL ?? 'https://regala.me'}/${encodeURIComponent(profile.username)}`
+    : null
+
   return (
-    <div style={{ maxWidth: 560, margin: '0 auto' }}>
-      <div style={{ marginBottom: 20 }}>
-        <Link href="/dashboard" className="rg-mono" style={{ color: 'var(--ink-muted)', textDecoration: 'none', fontSize: 10 }}>
-          ← MIS LISTAS
-        </Link>
-      </div>
-      <h1 className="rg-display" style={{ fontSize: 'clamp(2rem, 5vw, 3.5rem)', marginBottom: 28 }}>
-        MI <span className="rg-em">PERFIL.</span>
-      </h1>
+    <div className="mx-auto" style={{ maxWidth: 460 }}>
+      <h1 className="t-title mb-7">Mi perfil</h1>
       <ProfileForm profile={profile ? { ...profile, phone: contact?.phone ?? null } : null} email={user.email ?? ''} />
+      {url && (
+        <section className="section">
+          <h2 className="t-sub mb-1">Tu link</h2>
+          <p className="mb-4 muted">Muestra tu lista y las que hiciste aparte, si las puede abrir cualquiera.</p>
+          <ShareActions url={url} label="Link de tu perfil" title="Mi lista de regalos" message="Hola, acá está mi lista de regalos:" />
+        </section>
+      )}
+      <form action={signOut} className="section text-center">
+        <button type="submit" className="text-btn">Cerrar sesión</button>
+      </form>
     </div>
   )
 }
