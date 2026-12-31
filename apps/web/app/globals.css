@@ -89,7 +89,7 @@ button:disabled { cursor: default; }
 .tile { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 0; text-align: left; color: inherit; text-decoration: none; }
 .tile-photo { position: relative; width: 100%; aspect-ratio: 1; border-radius: var(--radius-photo); overflow: hidden; background-color: var(--tint); }
 .tile-name { margin-top: 10px; line-height: 1.2; font-weight: 500; overflow-wrap: anywhere; }
-.tile-meta { margin-top: 4px; font-size: 16px; line-height: 1.3; color: var(--muted); }
+.tile-meta { margin-top: 4px; font-size: 16px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
 .tile-photo + .tile-meta { margin-top: 10px; }
 .tile.is-first { grid-column: 1 / -1; }
 .tile.is-first .tile-photo { aspect-ratio: 3 / 2; }
@@ -180,6 +180,7 @@ button.line, a.line { cursor: pointer; }
 .friend-gifts .photo-words { padding: 6px; font-size: 13px; }
 
 /* ── Sheet: slides up on phones, sits centred on wider screens (components/Sheet.tsx) ── */
+.sheet p { overflow-wrap: anywhere; }
 .sheet {
   position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 92dvh; margin: 0; padding: 20px 20px calc(28px + env(safe-area-inset-bottom));
   border: 0; border-radius: 24px 24px 0 0; background: #fff; color: var(--ink); overflow-y: auto; overscroll-behavior: contain;
