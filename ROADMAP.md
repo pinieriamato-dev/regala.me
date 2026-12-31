@@ -5,7 +5,7 @@
 > **Status:** `todo` · `doing` · `blocked` · `done`
 > Focus: **web (mobile-first)**. Native app is paused.
 
-Last updated: 2026-12-31 (after #59 merged)
+Last updated: 2026-12-31 (after #62 merged)
 
 ---
 
@@ -31,6 +31,9 @@ Last updated: 2026-12-31 (after #59 merged)
 | G4 | **Mercado Libre app scopes.** Check the ML Developers app; listing links only get a slug title, with no price or image. | Product-link extraction is the main differentiator. | Gian | todo |
 | G5 | **Real testimonials for the landing.** Send 2–3 real quotes from people who used regala.me (with first name and city, and their OK). Claude adds them back to the landing as a section. | Replaces the invented quotes removed in X4. Nothing fake goes back on the page. | Gian | todo |
 | G6 | **Try #59 signed in.** Sign in, upload a photo, paste a real store link, and open a list on two phones to see a gift get wrapped live. | Automated browsers can't pass the captcha, so these were only tested on a local copy. | Gian | todo |
+| G7 | **Check that the birthday mails go out.** `app.regala.me` verified in Resend; look at the Resend log after a friend's birthday comes within 10 days. | No real mail was sent while building it. | Gian | todo |
+| G8 | **Contact mail for `/privacidad`.** Say which address to publish. | The page has no way to write to us. | Gian | todo |
+| G9 | **Share a product from the Mercado Libre app** to the installed regala.me on an Android phone. | It couldn't be tried on a real phone. | Gian | todo |
 
 ## Next — growth (Navidad window: launch by ~Nov 15)
 
@@ -47,7 +50,7 @@ Last updated: 2026-12-31 (after #59 merged)
 
 | # | Item | Notes |
 |---|---|---|
-| L1 | Mercado Libre affiliate links on "Comprar" | Main monetization. Needs ML Afiliados approval + monotributo. |
+| L1 | Mercado Libre affiliate links on "Comprar" | Main monetization. Needs ML Afiliados approval + monotributo. `store_clicked` (#61) shows how many people tap it. |
 | L2 | Collect the money of a shared gift via Mercado Pago | Sharing itself shipped in #59: people join by name and settle on their own. |
 | L3 | Premium for event lists (wedding / quinceañera / baby shower) | The general list stays outside of it; lists for an occasion are the paid extra. Cover, invitation + QR, RSVP, custom URL. Nothing is charged or announced yet. |
 | L4 | Item image upload + drag reorder | |
@@ -71,6 +74,8 @@ Last updated: 2026-12-31 (after #59 merged)
 
 | Date | What | PR |
 |---|---|---|
+| 2026-12-31 | Gift ideas (`/ideas` and on an empty list), opening the gifts after the day, birthday mails, amigo invisible without an account, sharing from store apps, `/privacidad`. Three migrations | #62 |
+| 2026-12-31 | The viral loop measured from visit to sign-up, errors reported to PostHog, canonicals, structured data and `llms.txt` | #61 |
 | 2026-12-31 | "Papel de regalo" redesign, live store prices, reliable saves, general list + friends, owner never sees what was taken, shared gifts with a set number of people. Three migrations applied | #59 |
 | 2026-10-19 | SSRF guard: pin the resolved IP so the fetch can't re-resolve DNS (L8 part 3) | #26 |
 | 2026-10-19 | SSRF guard: full link-local range and IPv4-mapped IPv6 (L8 part 2, delta on #17) | #23 |
