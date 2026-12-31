@@ -1,10 +1,12 @@
 import { createServerSupabase } from '@/lib/supabase/server'
 import { decodeParam } from '@/lib/params'
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import Entry from '@/components/Entry'
 import PageView from '@/components/PageView'
-import { signupHref } from '@/lib/signup-source'
+import { guestCookie } from '@/lib/amigo'
+import GuestForm from './guest-form'
 import JoinForm from './JoinForm'
 
 // Invite page for the amigo invisible draw. Reads the code per request, never prerendered.
@@ -30,18 +32,11 @@ export default async function JoinAmigoPage({ params }: Props) {
     </Entry>
   )
 
-  if (!user) {
-    const next = `/unirse/${encodeURIComponent(code)}`
-    return shell('Te invitaron a un amigo invisible', (
-      <>
-        <PageView page="sorteo" />
-        <p className="t-lead mt-4 mb-7">Entrá con tu cuenta y te traemos de vuelta acá. Si no tenés, la hacés en un minuto.</p>
-        <div className="grid gap-3">
-          <Link href={signupHref('sorteo', next)} className="btn">Crear mi cuenta</Link>
-          <Link href={`/auth?next=${encodeURIComponent(next)}`} className="btn is-quiet">Ya tengo cuenta</Link>
-        </div>
-      </>
-    ))
+  // Already playing from this browser, before or after the draw.
+  const token = (await cookies()).get(guestCookie(code))?.value
+  if (!user && token) {
+    const { data: place } = await supabase.rpc('sa_guest_view', { p_token: token })
+    if (place) redirect(`/sorteo/${token}`)
   }
 
   const { data, error } = await supabase.rpc('sa_preview_invite', { p_invite_code: code })
@@ -50,10 +45,23 @@ export default async function JoinAmigoPage({ params }: Props) {
   }
 
   const preview = data as Preview
+  const entered = preview.member_count > 0 && ` Ya ${preview.member_count === 1 ? 'entró 1 persona' : `entraron ${preview.member_count} personas`}.`
   if (preview.is_member) redirect(`/dashboard/amigo/${preview.id}`)
 
   if (preview.drawn) {
     return shell('Ya se sorteó', <p className="t-lead mt-4">{preview.name} ya hizo el sorteo y no puede entrar nadie más.</p>)
+  }
+
+  if (!user) {
+    const next = `/unirse/${encodeURIComponent(code)}`
+    return shell(preview.name, (
+      <>
+        <PageView page="sorteo" />
+        <p className="t-lead mt-4 mb-7">Es un amigo invisible.{entered} No hace falta tener cuenta.</p>
+        <GuestForm code={code} />
+        <p className="mt-6 text-center"><Link href={`/auth?next=${encodeURIComponent(next)}`} className="text-btn inline-flex items-center">Tengo cuenta, entrar con mi lista</Link></p>
+      </>
+    ))
   }
 
   const { data: profile } = await supabase.from('profiles').select('display_name').eq('id', user.id).single()
@@ -62,7 +70,7 @@ export default async function JoinAmigoPage({ params }: Props) {
   return shell(preview.name, (
     <>
       <p className="t-lead mt-4 mb-7">
-        Es un amigo invisible.{preview.member_count > 0 && ` Ya ${preview.member_count === 1 ? 'entró 1 persona' : `entraron ${preview.member_count} personas`}.`}
+        Es un amigo invisible.{entered}
       </p>
       <JoinForm code={code} defaultName={defaultName} />
     </>
